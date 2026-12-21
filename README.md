@@ -257,8 +257,7 @@ PoE2 ให้ชุมชนใช้ฟรี 🙏 โปรแกรมนี
 อ่านอย่างเดียว ไม่ redistribute) โปรแกรมนี้ไม่ได้สังกัด poe.ninja หรือ Grinding Gear Games
 
 ราคาเทรดจริง (ถ้าเปิดเอง) มาจาก Trade API ของ [pathofexile.com](https://www.pathofexile.com/trade2) —
-ถามทีละชิ้นตามที่ผู้เล่นกด และทำตาม rate limit ที่ GGG กำหนด. ไอเดียโหมด Ctrl+C / ราคาเทรด
-ได้แรงบันดาลใจจาก fork [Icevasin/poe-price-check](https://github.com/Icevasin/poe-price-check) (MIT)
+ถามทีละชิ้นตามที่ผู้เล่นกด และทำตาม rate limit ที่ GGG กำหนด
 
 # สนับสนุน (Support)
 

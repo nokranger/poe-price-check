@@ -18,7 +18,6 @@
 
 currency / normal / gem มีบรรทัดชื่อบรรทัดเดียว (= ฐาน). magic มีชื่อเต็มรวม affix บรรทัดเดียว.
 ยูนีค/แรร์ที่ยังไม่ identify มีแค่ฐาน + บรรทัด "Unidentified".
-แนวคิดอ้างอิงจาก fork Icevasin/poe-price-check (MIT) แต่เขียนใหม่ให้เหลือเท่าที่ใช้.
 """
 
 from __future__ import annotations
