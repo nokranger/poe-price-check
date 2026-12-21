@@ -74,6 +74,12 @@ def open_help(parent: tk.Misc) -> tk.Toplevel:
     add("•  ราคาอัปเดตเองทุก 30 นาที — อยากได้สดกด “ดึงราคาใหม่ตอนนี้”")
     add("•  ราคายูนีค = ราคาเฉลี่ยบน poe.ninja (ไม่ดู roll / corrupt ของชิ้นจริง)")
 
+    add("โหมด Ctrl+C (แม่นกว่า F9)", "h")
+    add("•  เอาเมาส์ชี้ไอเทมในเกม แล้วกด Ctrl+C — ราคาขึ้นข้างเมาส์ (หายเองใน 15 วินาที)")
+    add("•  รู้ชื่อ + ฐานเป๊ะ ยูนีคได้ราคาของฐานนั้นจริง (เช่น Runemastered)")
+    add("•  เปิด “ถามราคาเทรดจริง” = ยูนีคจะได้ราคาจากเว็บเทรด GGG ด้วย")
+    add("   (ค่ากลางของ 10 ชิ้นที่ซื้อได้ทันทีถูกสุด · ไม่ใช้บัญชีของคุณ)")
+
     add("ราคาไม่ขึ้น? เช็คนี่", "h")
     add("•  เกมต้องเป็น Windowed / Borderless")
     add("•  ถ้าขึ้น “ดึงราคาไม่ได้” → กด “ดึงราคาใหม่ตอนนี้”")
@@ -161,8 +167,16 @@ def open_settings(parent: tk.Misc, config: AppConfig, on_save, on_refresh=None, 
     ttk.Scale(frm, from_=60, to=255, variable=alpha_var, orient="horizontal",
               length=210).grid(row=7, column=1, **pad)
 
+    # โหมด Ctrl+C + ราคาเทรด GGG (ต่อเน็ตเพิ่มอีกที่ จึงปิดไว้เป็นค่าเริ่มต้น)
+    clip_var = tk.BooleanVar(value=config.clipboard_mode)
+    trade_var = tk.BooleanVar(value=config.trade_enabled)
+    ttk.Checkbutton(frm, text="โหมด Ctrl+C — กด Ctrl+C บนไอเทมในเกม = ขึ้นราคาข้างเมาส์",
+                    variable=clip_var).grid(row=8, column=0, columnspan=2, sticky="w", padx=10, pady=(6, 2))
+    ttk.Checkbutton(frm, text="ถามราคาเทรดจริงจาก pathofexile.com ด้วย (ยูนีค, ต่อเน็ตเพิ่ม)",
+                    variable=trade_var).grid(row=9, column=0, columnspan=2, sticky="w", padx=10, pady=(2, 6))
+
     msg = ttk.Label(frm, text="", style="Lbl.TLabel", foreground="#c0392b")
-    msg.grid(row=8, column=0, columnspan=2, sticky="w", padx=10)
+    msg.grid(row=10, column=0, columnspan=2, sticky="w", padx=10)
 
     def save() -> None:
         if "F8" in (toggle_var.get(), currkey_var.get()):
@@ -178,34 +192,36 @@ def open_settings(parent: tk.Misc, config: AppConfig, on_save, on_refresh=None, 
             "toggle_key": toggle_var.get(),
             "currency_key": currkey_var.get(),
             "window_alpha": int(alpha_var.get()),
+            "clipboard_mode": bool(clip_var.get()),
+            "trade_enabled": bool(trade_var.get()),
         }
         win.destroy()
         on_save(result)
 
     btns = ttk.Frame(frm)
-    btns.grid(row=9, column=0, columnspan=2, pady=(18, 0))
+    btns.grid(row=11, column=0, columnspan=2, pady=(18, 0))
     ttk.Button(btns, text="บันทึก (Save)", command=save).grid(row=0, column=0, padx=10)
     ttk.Button(btns, text="ยกเลิก (Cancel)", command=win.destroy).grid(row=0, column=1, padx=10)
 
     if on_quit is not None:
-        ttk.Separator(frm, orient="horizontal").grid(row=10, column=0, columnspan=2, sticky="ew", pady=(16, 6))
+        ttk.Separator(frm, orient="horizontal").grid(row=12, column=0, columnspan=2, sticky="ew", pady=(16, 6))
 
         def quit_app() -> None:
             win.destroy()
             on_quit()
 
-        ttk.Button(frm, text="⨯  ปิดโปรแกรม (Quit)", command=quit_app).grid(row=11, column=0, columnspan=2, pady=(2, 0))
+        ttk.Button(frm, text="⨯  ปิดโปรแกรม (Quit)", command=quit_app).grid(row=13, column=0, columnspan=2, pady=(2, 0))
         ttk.Label(frm, text="(หรือกด Ctrl+Alt+Q ได้ทุกเมื่อ)", style="Dim.TLabel").grid(
-            row=12, column=0, columnspan=2)
+            row=14, column=0, columnspan=2)
 
-    ttk.Separator(frm, orient="horizontal").grid(row=13, column=0, columnspan=2, sticky="ew", pady=(14, 8))
+    ttk.Separator(frm, orient="horizontal").grid(row=15, column=0, columnspan=2, sticky="ew", pady=(14, 8))
     support = ttk.Label(frm, text="❤  สนับสนุนผู้พัฒนา — สมัครสมาชิกช่อง Nokranger (YouTube)",
                         foreground="#cc0000", cursor="hand2", style="Lbl.TLabel")
-    support.grid(row=14, column=0, columnspan=2)
+    support.grid(row=16, column=0, columnspan=2)
     support.bind("<Button-1>", lambda _e: webbrowser.open(SUPPORT_URL))
 
     ttk.Label(frm, text="ข้อมูลราคาจาก poe.ninja", style="Dim.TLabel").grid(
-        row=15, column=0, columnspan=2, pady=(6, 0))
+        row=17, column=0, columnspan=2, pady=(6, 0))
 
     win.transient(parent)
     win.grab_set()

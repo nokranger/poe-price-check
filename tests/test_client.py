@@ -16,6 +16,7 @@ from poe_price.client import (
     build_request,
     parse_item_response,
     parse_response,
+    variant_key,
 )
 
 # จำลองรูปร่าง response ของ poe.ninja PoE2 exchange/current/overview
@@ -147,6 +148,18 @@ class TestParseItemResponse(unittest.TestCase):
     def test_non_object_raises(self):
         with self.assertRaises(ValueError):
             parse_item_response("[]")
+
+    def test_variant_keys_per_base(self):
+        # ราคาแยกตามฐาน (ใช้กับ Ctrl+C) — ชื่ออย่างเดียวยังได้ฐานยอดนิยมเหมือนเดิม
+        prices = parse_item_response(_item_sample([
+            {"name": "Indigon", "baseType": "Runemastered Magus Tiara", "primaryValue": 29.0,
+             "listingCount": 3, "corrupted": False},
+            {"name": "Indigon", "baseType": "Magus Tiara", "primaryValue": 0.5,
+             "listingCount": 743, "corrupted": False},
+        ]))
+        self.assertEqual(prices["indigon"].divine_value, 0.5)
+        self.assertEqual(prices[variant_key("Indigon", "Runemastered Magus Tiara")].divine_value, 29.0)
+        self.assertEqual(prices[variant_key("Indigon", "Magus Tiara")].divine_value, 0.5)
 
 
 class TestBuildRequest(unittest.TestCase):

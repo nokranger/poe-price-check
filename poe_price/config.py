@@ -39,6 +39,10 @@ class AppConfig:
     # default เลี่ยง F5 (มักชนปุ่มในเกม) ใช้ F9/F6
     toggle_key: str = "F9"
     currency_key: str = "F6"
+    # โหมด Ctrl+C: ผู้เล่นกด Ctrl+C บนไอเทมเอง -> ขึ้นราคาข้างเมาส์ (อ่าน clipboard อย่างเดียว)
+    clipboard_mode: bool = True
+    # ถามราคาเทรดจริงจาก pathofexile.com (ยูนีค, โหมด Ctrl+C) — ต่อเน็ตเพิ่มอีกที่ จึงปิดไว้ก่อน
+    trade_enabled: bool = False
 
     def save(self, path: str | None = None) -> None:
         path = path or config_path()
@@ -68,5 +72,7 @@ class AppConfig:
             window_alpha=int(data.get("window_alpha", 190)),
             toggle_key=data.get("toggle_key", "F9"),
             currency_key=data.get("currency_key", "F6"),
+            clipboard_mode=bool(data.get("clipboard_mode", True)),
+            trade_enabled=bool(data.get("trade_enabled", False)),
         )
         return cfg

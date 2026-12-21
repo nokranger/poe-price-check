@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,11 +38,14 @@ class PriceSnapshot:
     - keys_by_length: ความยาวของ key -> รายชื่อ key ที่ยาวเท่านั้น
                       (เตรียมไว้ให้ fuzzy matcher ตอนทำ OCR ใช้ค้นเร็ว ๆ)
     - fetched_at:     epoch seconds ที่ดึงสำเร็จ (None = ยังไม่เคยดึง)
+    - variants:       ราคายูนีคแยกตามฐาน key = variant_key(ชื่อ, ฐาน) — ใช้กับโหมด Ctrl+C
+                      ที่รู้ฐานของชิ้นจริง (OCR ไม่รู้ฐาน จึงใช้ prices ที่เลือกฐานยอดนิยมแทน)
     """
 
     prices: dict[str, PriceEntry]
     keys_by_length: dict[int, list[str]]
     fetched_at: float | None = None
+    variants: dict[str, PriceEntry] = field(default_factory=dict)
 
     @property
     def item_count(self) -> int:

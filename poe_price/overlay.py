@@ -104,6 +104,7 @@ class OverlayItem:
     text: str
     unit: str | None = None
     color: str = "#ffd56b"  # เหลืองทองอ่านง่าย
+    label: str | None = None  # ข้อความนำหน้าไอคอน (ป้ายโหมด Ctrl+C เช่น "Mageblood")
 
 
 class Overlay:
@@ -175,10 +176,17 @@ class Overlay:
     def _draw_item(self, index: int, it: OverlayItem) -> None:
         tag = f"it{index}"
         icon = self._icons.get(it.unit) if it.unit else None
-        text_x = it.x
+        x = it.x
+        if it.label:
+            self.canvas.create_text(x + 1, it.y + 1, text=it.label, anchor="w",
+                                    fill="#000000", font=_FONT, tags=tag)
+            label_id = self.canvas.create_text(x, it.y, text=it.label, anchor="w",
+                                               fill="#ececec", font=_FONT, tags=tag)
+            x = self.canvas.bbox(label_id)[2] + 8
+        text_x = x
         if icon is not None:
-            self.canvas.create_image(it.x, it.y, image=icon, anchor="w", tags=tag)
-            text_x = it.x + icon.width() + 5
+            self.canvas.create_image(x, it.y, image=icon, anchor="w", tags=tag)
+            text_x = x + icon.width() + 5
             label = it.text
         else:
             # ไม่มีไอคอน -> เติมชื่อหน่วยเป็นตัวอักษร (ยกเว้น "?" ที่ unit เป็น None)

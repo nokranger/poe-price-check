@@ -179,10 +179,26 @@ def parse_item_response(raw: str) -> dict[str, PriceEntry]:
             value is not None,
             line.get("listingCount") or 0,
         )
-        if key not in best or rank > best[key][0]:
-            best[key] = (rank, value)
+        # ราคาตามชื่ออย่างเดียว (OCR) + ราคาแยกตามฐาน (Ctrl+C รู้ฐาน) — เลือกแบบเดียวกัน
+        keys = [key]
+        base = normalize(line.get("baseType") or "")
+        if base:
+            keys.append(variant_key(key, base))
+        for k in keys:
+            if k not in best or rank > best[k][0]:
+                best[k] = (rank, value)
 
     return {key: to_entry(value) for key, (_, value) in best.items()}
+
+
+# ตัวคั่นของ key ราคาแยกตามฐาน ("ชื่อ|ฐาน"). normalize() ลบ "|" ทิ้งเสมอ จึงไม่มีทาง
+# ชนกับ key ปกติ/ชื่อจาก OCR — repository แยก key พวกนี้ไปเก็บใน snapshot.variants
+VARIANT_SEP = "|"
+
+
+def variant_key(name: str, base: str) -> str:
+    """key ราคายูนีคแยกตามฐาน (normalize ให้เอง)."""
+    return f"{normalize(name)}{VARIANT_SEP}{normalize(base)}"
 
 
 def _entry_converter(core: dict):

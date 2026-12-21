@@ -15,7 +15,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from .client import ALL_TYPES, fetch_type
+from .client import ALL_TYPES, VARIANT_SEP, fetch_type
 from .leagues import DEFAULT_LEAGUE
 from .matcher import MatchResult, resolve
 from .models import PriceEntry, PriceSnapshot
@@ -78,9 +78,10 @@ class PriceRepository:
         # ชื่อซ้ำข้ามหมวด: หมวดที่มาก่อนใน self.types ชนะ (exchange มาก่อนยูนีค —
         # ราคา exchange เป็นของชิ้นเดียวกันเป๊ะ ส่วนยูนีคเป็นราคาคร่าว ๆ ตามชื่อ)
         merged: dict[str, PriceEntry] = {}
+        variants: dict[str, PriceEntry] = {}
         for partial in results:
             for key, entry in partial.items():
-                merged.setdefault(key, entry)
+                (variants if VARIANT_SEP in key else merged).setdefault(key, entry)
 
         # ถ้าดึงรอบนี้ไม่ได้อะไรเลย (น่าจะเน็ตหลุดชั่วคราว) แต่เคยมีราคาแล้ว -> คงราคาเดิมไว้
         # ไม่งั้น auto-refresh ที่พลาดจะทำให้ราคาหายหมดจนกว่าจะถึงรอบถัดไป
@@ -96,6 +97,7 @@ class PriceRepository:
             prices=merged,
             keys_by_length=keys_by_length,
             fetched_at=time.time(),
+            variants=variants,
         )
         with self._lock:
             self._snapshot = snapshot

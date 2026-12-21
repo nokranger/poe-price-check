@@ -8,7 +8,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from poe_price import repository
-from poe_price.client import PriceFetchError
+from poe_price.client import PriceFetchError, variant_key
 from poe_price.models import PriceEntry
 from poe_price.repository import PriceRepository
 
@@ -35,6 +35,15 @@ class TestFetchMerge(unittest.TestCase):
             snap = repo.fetch()
         self.assertEqual(snap.prices["shared name"].divine_value, 1.0)
         self.assertEqual(snap.prices["only unique"].divine_value, 2.0)
+
+    def test_variant_keys_go_to_snapshot_variants(self):
+        data = {"UniqueArmours": {"indigon": PriceEntry(0.5, 1, 1),
+                                  variant_key("Indigon", "Magus Tiara"): PriceEntry(0.5, 1, 1)}}
+        repo = PriceRepository(league="X", types=("UniqueArmours",))
+        with mock.patch.object(repository, "fetch_type", _fake_fetch(data)):
+            snap = repo.fetch()
+        self.assertEqual(list(snap.prices), ["indigon"])  # OCR ไม่เห็น key แยกฐาน
+        self.assertIn(variant_key("Indigon", "Magus Tiara"), snap.variants)
 
     def test_failed_type_skipped(self):
         data = {

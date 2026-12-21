@@ -9,7 +9,8 @@
 threading: Tk อยู่ main thread เท่านั้น. hotkey/worker thread สื่อสารกลับ Tk
 ผ่าน queue ที่ Tk คอยอ่านด้วย root.after — กัน race และไม่แตะ Tk ข้าม thread.
 
-ความปลอดภัย: โปรแกรมแค่จับ "ภาพหน้าจอ" + คุยกับ poe.ninja ผ่าน HTTPS เท่านั้น
+ความปลอดภัย: โปรแกรมแค่จับ "ภาพหน้าจอ" + อ่าน clipboard หลังผู้เล่นกด Ctrl+C เอง +
+คุยกับ poe.ninja ผ่าน HTTPS (และเว็บเทรด GGG เฉพาะเมื่อผู้ใช้เปิดเอง).
 ไม่อ่าน/เขียนหน่วยความจำเกม ไม่ยิงคีย์/คลิกเข้าเกม ไม่ดักแพ็กเก็ต. ดู SECURITY.md
 """
 
@@ -54,6 +55,12 @@ class App:
         self._busy = False          # กำลังสแกนอยู่ (กันกดซ้อน)
         self._last_rows = None       # ผลสแกนล่าสุด (re-render ตอนสลับหน่วยเงินโดยไม่ต้องสแกนใหม่)
         self._leagues: list[str] | None = None  # รายชื่อลีกจาก poe.ninja (None = ยังดึงไม่ได้ -> ใช้ fallback)
+        # โหมด Ctrl+C: เลขลำดับ clipboard ล่าสุด (None = ยังไม่เริ่ม -> ไม่ตีราคาของที่ค้างอยู่ก่อนเปิด)
+        self._clip_seq: int | None = None
+        self._popup: dict | None = None   # ป้ายราคาของชิ้นที่ก๊อปล่าสุด {quote, trade, pos}
+        self._popup_token = 0             # กันผลเทรดที่มาช้าไปทับป้ายของชิ้นใหม่
+        self._popup_hide = None           # after-id ของการซ่อนป้ายอัตโนมัติ
+        self._trade = None                # TradeClient (สร้างตอนใช้ครั้งแรก)
         # repo.league อาจถูก worker (_sync_leagues) เปลี่ยนตอนย้ายลีกอัตโนมัติ — ส่วน config
         # ต้องแก้/บันทึกบน Tk thread เท่านั้น ผ่าน queue ("league_switched")
 
@@ -65,6 +72,7 @@ class App:
         # เดิมดึงแบบบล็อกก่อนเปิดจอ + ขึ้น "พร้อม" เสมอ ทำให้ถ้าดึงพลาดผู้ใช้ไม่รู้ ต้องไปกด refresh เอง
         self._status(f"กำลังดึงราคาครั้งแรก ({self.config.league})… รอสักครู่")
         self.overlay.root.after(50, self._poll)
+        self.overlay.root.after(300, self._poll_clipboard)
         self.overlay.root.after(150, lambda: threading.Thread(target=self._initial_fetch, daemon=True).start())
         self.overlay.root.mainloop()
 
@@ -171,6 +179,7 @@ class App:
                 elif action == "show":
                     # ผลสแกนกลับมาแล้ว — วาดค้างไว้ (one-shot ไม่วน = ไม่กะพริบเลย)
                     self._busy = False
+                    self._popup = None
                     self._last_rows = payload
                     self._render_rows()
                     self._showing = True
@@ -178,6 +187,11 @@ class App:
                     self._status(payload)
                 elif action == "leagues":
                     self._leagues = payload
+                elif action == "trade":
+                    token, result = payload
+                    if self._popup is not None and token == self._popup_token:
+                        self._popup["trade"] = result
+                        self._render_popup()
                 elif action == "league_switched":
                     old, new = payload
                     if self.config.league == old:  # ผู้ใช้ไม่ได้เปลี่ยนลีกเองระหว่างนั้น
@@ -195,6 +209,7 @@ class App:
         if self._showing:
             self.overlay.clear()
             self._showing = False
+            self._popup = None
             self._status(f"ซ่อนแล้ว ({self.config.currency}) — {self.config.toggle_key} แสดงราคา")
             return
         if self._busy:
@@ -207,7 +222,9 @@ class App:
         cur = self.config.currency if self.config.currency in _CURRENCIES else "divine"
         self.config.currency = _CURRENCIES[(_CURRENCIES.index(cur) + 1) % len(_CURRENCIES)]
         self.config.save()
-        if self._showing and self._last_rows is not None:
+        if self._popup is not None:
+            self._render_popup()
+        elif self._showing and self._last_rows is not None:
             self._render_rows()  # วาดใหม่จากผลเดิม ไม่ต้องสแกนใหม่
         self._status(f"หน่วยเงิน: {self.config.currency} — {self.config.currency_key} สลับ")
 
@@ -231,6 +248,8 @@ class App:
         c.toggle_key = new["toggle_key"]
         c.currency_key = new["currency_key"]
         c.window_alpha = new["window_alpha"]
+        c.clipboard_mode = new["clipboard_mode"]
+        c.trade_enabled = new["trade_enabled"]
         c.save()
 
         self.overlay.set_alpha(c.window_alpha)
@@ -239,6 +258,8 @@ class App:
         if league_changed:
             self.repo.league = c.league
             self._refresh_now()
+        elif self._popup is not None:
+            self._render_popup()
         elif self._showing and self._last_rows is not None:
             self._render_rows()  # อัปเดตหน่วยเงินที่อาจเปลี่ยน
         else:
@@ -261,6 +282,111 @@ class App:
             self.queue.put(("status", text))
         except Exception as exc:
             self.queue.put(("status", f"ดึงราคาไม่ได้: {exc}"))
+
+    # ---- โหมด Ctrl+C (รันบน Tk thread) -------------------------------------
+
+    def _poll_clipboard(self) -> None:
+        """เช็คเลขลำดับ clipboard ทุก 150ms (ถูกมาก ไม่ต้องเปิด clipboard). เปลี่ยน = ผู้เล่นก๊อปอะไรมา."""
+        try:
+            if self.config.clipboard_mode:
+                from .clipboard import clipboard_sequence
+
+                seq = clipboard_sequence()
+                if self._clip_seq is None:
+                    self._clip_seq = seq      # ของที่ค้างใน clipboard ก่อนเปิดโหมด ไม่ต้องตีราคา
+                elif seq != self._clip_seq:
+                    self._clip_seq = seq
+                    self._on_clipboard()
+            else:
+                self._clip_seq = None
+        except Exception as exc:  # พังแล้วต้องไม่หยุดวน
+            print(f"[clipboard] {exc!r}")
+        if self._running:
+            self.overlay.root.after(150, self._poll_clipboard)
+
+    def _on_clipboard(self) -> None:
+        import tkinter as tk
+
+        from .clip_price import ClipQuote, quote_item
+        from .clipboard import cursor_pos
+        from .item_text import parse_item_text
+
+        try:
+            text = self.overlay.root.clipboard_get()
+        except tk.TclError:
+            return  # clipboard ไม่ใช่ข้อความ (รูป/ไฟล์)
+        item = parse_item_text(text)
+        if item is None:
+            return  # ไม่ใช่ไอเทมจากเกม -> ทิ้งทันที ไม่เก็บ ไม่ log
+        snap = self.repo.snapshot
+        if snap.item_count == 0:
+            quote = ClipQuote(item.name, None, note="ยังดึงราคาไม่เสร็จ")
+        else:
+            quote = quote_item(snap, item)
+        self._popup_token += 1
+        self._popup = {"quote": quote, "trade": None, "pos": cursor_pos()}
+        if quote.trade and self.config.trade_enabled and snap.item_count:
+            from .trade import TradeClient
+
+            if self._trade is None:
+                self._trade = TradeClient()
+            self._popup["trade"] = "กำลังถามราคาเทรด…"
+            threading.Thread(target=self._trade_worker,
+                             args=(self._popup_token, item, snap), daemon=True).start()
+        self._render_popup()
+
+    def _render_popup(self) -> None:
+        from .clip_price import divine_to, fmt_price
+        from .trade import TradePrice
+
+        popup = self._popup
+        q = popup["quote"]
+        unit = self.config.currency
+        sw = self.overlay.root.winfo_screenwidth()
+        x = min(popup["pos"][0] + 24, sw - 520)
+        y = max(20, popup["pos"][1])
+        total = q.total(unit)
+        if total is not None:
+            items = [OverlayItem(x, y, fmt_price(total), unit=unit, label=f"{q.title} · ninja")]
+        else:
+            items = [OverlayItem(x, y, q.note or "?", color="#9aa0a6", label=q.title)]
+        trade = popup["trade"]
+        if isinstance(trade, TradePrice):
+            value = divine_to(unit, trade.divine_value, self.repo.snapshot)
+            items.append(OverlayItem(x, y + 30, fmt_price(value), unit=unit,
+                                     label=f"เทรด · กลาง {trade.count} ชิ้นถูกสุด (ขาย {trade.total})"))
+        elif trade:
+            items.append(OverlayItem(x, y + 30, str(trade), color="#9aa0a6", label="เทรด ·"))
+        self.overlay.render(items)
+        self._showing = True
+        self._last_rows = None
+        self._status(f"Ctrl+C: {q.title} — {self.config.toggle_key} ซ่อน")
+        # ป้ายไม่ควรค้างบังจอตอนเล่น — ซ่อนเองถ้าไม่มีอะไรใหม่ 15 วินาที
+        if self._popup_hide is not None:
+            self.overlay.root.after_cancel(self._popup_hide)
+        token = self._popup_token
+        self._popup_hide = self.overlay.root.after(15000, lambda: self._hide_popup(token))
+
+    def _hide_popup(self, token: int) -> None:
+        self._popup_hide = None
+        if self._popup is not None and token == self._popup_token:
+            self._popup = None
+            self.overlay.clear()
+            self._showing = False
+
+    def _trade_worker(self, token: int, item, snap) -> None:
+        """ถามราคาเทรด GGG บน background thread — ห้ามให้ exception หลุด (ป้ายจะค้าง "กำลังถาม…")."""
+        from .trade import TradeError
+
+        try:
+            price = self._trade.price_unique(self.repo.league, item.name, item.base_type,
+                                             item.corrupted, snap)
+            result = price if price is not None else "ไม่มีคนขายแบบซื้อได้ทันที"
+        except TradeError as exc:
+            result = str(exc)
+        except Exception as exc:
+            result = f"ถามราคาเทรดพลาด: {exc!r}"
+        self.queue.put(("trade", (token, result)))
 
     # ---- worker (รันบน background thread) ----------------------------------
 
@@ -339,6 +465,7 @@ class App:
         """แปลงผลสแกนเป็นป้ายราคา — วาด "ข้างขวาของแต่ละชิ้น" (ใช้ได้ทั้ง list และ grid).
         พิกัด OCR อิงมุมซ้ายบนของภาพที่จับ จึงบวก offset ของ region (ถ้าล็อกพื้นที่ไว้)
         ให้กลายเป็นพิกัดจอจริง."""
+        from .clip_price import fmt_price
         from .specials import match_special
 
         off_x, off_y = (region[0], region[1]) if region is not None else (0, 0)
@@ -362,7 +489,7 @@ class App:
                 value = r.total(unit)
                 qty = f"{r.quantity}x " if r.quantity > 1 else ""
                 # text = ตัวเลขล้วน, unit = ไว้ให้ overlay เลือกไอคอน (ไม่โชว์เป็นตัวอักษร)
-                items.append(OverlayItem(x, y, f"{qty}{value:.4g}", unit=unit))
+                items.append(OverlayItem(x, y, f"{qty}{fmt_price(value)}", unit=unit))
             elif r.result.is_gem:
                 items.append(OverlayItem(x, y, "?", color="#9aa0a6"))
         return items
