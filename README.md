@@ -145,18 +145,26 @@ py -m PyInstaller --onefile --windowed --name "PoE Price Check" ^
 → **ลีกใหม่มาไม่ต้องโหลดโปรแกรมใหม่**. Standard / Hardcore / ชื่อที่พิมพ์เองจะไม่ถูกเปลี่ยน.
 อยากเลือกเองก็ได้ในหน้า Settings (F8) — รายชื่อในดรอปดาวน์ดึงจาก poe.ninja
 
-**ไอเทมใหม่:** ชื่อไอเทมดึงจาก poe.ninja ทุกรอบ — ไอเทมใหม่ใน 15 หมวดข้างล่างตีราคาได้เอง
+**ไอเทมใหม่:** ชื่อไอเทมดึงจาก poe.ninja ทุกรอบ — ไอเทมใหม่ในหมวดข้างล่างตีราคาได้เอง
 ไม่ต้องอัปเดตโปรแกรม. ต้องอัปเดตเฉพาะตอน poe.ninja เพิ่ม "หมวด" ใหม่ทั้งหมวด
 (เช่นลีก Conquerors เพิ่มหมวด Forgemarks & Bloodmarks — รองรับแล้วตั้งแต่ v0.1.9)
 
-## หมวดที่เช็คราคาได้ (15 หมวด)
+## หมวดที่เช็คราคาได้
 
 Currency · Fragments · Uncut Gems · Lineage Support Gems · Essences · Soul Cores ·
 Idols · Runes · Expedition · **Verisium** (รวม Alloy) · **Omens** · **Abyssal Bones** ·
 **Breach Catalysts** · **Liquid Emotions** · **Forgemarks & Bloodmarks** (Sanguar / Iron / Hide / Gold / Bloodvial)
 
+**ยูนีค (ตั้งแต่ v0.1.10):** Weapons · Armours · Accessories · Flasks · Charms · Jewels ·
+Relics · Unique Tablets
+
 > ของในหมวดพวกนี้ ถ้า OCR อ่านชื่อออก = เช็คราคาได้
-> **ยังไม่รองรับ:** Unique items, Tablets, Atziri's Temple, เจมตัด (Gems) — ใช้ API คนละ endpoint
+>
+> **ราคายูนีคเป็นราคาคร่าว ๆ** — คือราคาเฉลี่ยที่ poe.ninja โชว์สำหรับชื่อนั้น ไม่ได้ดู roll /
+> corrupt / socket ของชิ้นที่ถืออยู่จริง. ถ้าชื่อเดียวมีหลายแบบ (เช่นฐานปกติกับ Runemastered)
+> จะใช้ราคาของแบบที่ขายกันเยอะสุด. ยูนีคที่ยังไม่ identify (เห็นแค่ชื่อฐาน) ตีราคาไม่ได้
+>
+> **ยังไม่รองรับ:** Precursor Tablets, Atziri's Temple, เจมตัด (Gems)
 
 ---
 
@@ -210,7 +218,12 @@ py -m unittest discover -s tests -v
 
 ดึง 15 หมวด (type ภายในบางตัวไม่ตรง slug): `Currency`, `Fragments`, `UncutGems`,
 `LineageSupportGems`, `Essences`, `SoulCores`, `Idols`, `Runes`, `Expedition`,
-`Verisium`, `Ritual`, `Abyss`, `Breach`, `Delirium`, `Forgemarks`. ราคาแปลงเป็น divine /
+`Verisium`, `Ritual`, `Abyss`, `Breach`, `Delirium`, `Forgemarks`.
+
+ยูนีค: `GET https://poe.ninja/poe2/api/economy/stash/current/item/overview?league=<ลีก>&type=<หมวด>`
+— `UniqueWeapons`, `UniqueArmours`, `UniqueAccessories`, `UniqueFlasks`, `UniqueCharms`,
+`UniqueJewels`, `UniqueSanctumRelics`, `UniqueTablets` (ชื่อซ้ำเลือก non-corrupted ที่ listing
+เยอะสุด; ชื่อชนกับ exchange ให้ exchange ชนะ). ราคาแปลงเป็น divine /
 exalted / chaos ผ่าน `core.rates`. การจับคู่ชื่อ: gem (ปักหมุดชนิด+เลเวล) → exact →
 prefix (≥10 ตัว) → fuzzy Levenshtein (>0.84) + แก้ OCR อ่านเลขเพี้ยน (1↔l/I) ใน parse_quantity
 

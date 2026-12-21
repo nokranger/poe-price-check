@@ -72,11 +72,13 @@ def open_help(parent: tk.Misc) -> tk.Toplevel:
     add("•  ลีกจบเมื่อไหร่ โปรแกรมเปลี่ยนเป็นลีกใหม่ให้เอง (HC ไป HC)")
     add("•  อยากเลือกเองก็ได้ ในช่อง League")
     add("•  ราคาอัปเดตเองทุก 30 นาที — อยากได้สดกด “ดึงราคาใหม่ตอนนี้”")
+    add("•  ราคายูนีค = ราคาเฉลี่ยบน poe.ninja (ไม่ดู roll / corrupt ของชิ้นจริง)")
 
     add("ราคาไม่ขึ้น? เช็คนี่", "h")
     add("•  เกมต้องเป็น Windowed / Borderless")
     add("•  ถ้าขึ้น “ดึงราคาไม่ได้” → กด “ดึงราคาใหม่ตอนนี้”")
-    add("•  ของบางชนิด (unique / เจมตัด) ยังไม่รองรับ")
+    add("•  ยูนีคที่ยังไม่ identify (เห็นแค่ชื่อฐาน) ตีราคาไม่ได้")
+    add("•  ของบางชนิด (เจมตัด / Precursor Tablet) ยังไม่รองรับ")
 
     txt.configure(state="disabled")
     txt.pack(fill="both", expand=True)

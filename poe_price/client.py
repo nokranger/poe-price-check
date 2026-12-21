@@ -8,6 +8,9 @@ dict ของ {key -> PriceEntry}. ใช้ urllib จาก standard library 
   lines[]      -> { id, primaryValue }    ราคาในสกุล primary ของลีก
   core.primary -> "divine" | "exalted"    primaryValue คิดเป็นสกุลไหน
   core.rates   -> { exalted, divine, ... } กี่หน่วยของสกุลนั้น = 1 primary
+
+ยูนีคใช้ stash/current/item/overview: ไม่มี items[], ชื่ออยู่ใน lines[].name
+(+ listingCount, corrupted) ส่วน core เหมือนกัน — ดู parse_item_response.
 """
 
 from __future__ import annotations
@@ -46,8 +49,20 @@ EXCHANGE_TYPES: tuple[str, ...] = (
     "Ritual", "Abyss", "Breach", "Delirium", "Forgemarks",
 )
 
-# หมวดที่ไม่ดึง: Unique* (weapons/armours/.../relics), UniqueTablets, PrecursorTablets
-# — ใช้ item overview แยก + ตีราคาด้วยชื่ออย่างเดียวไม่แม่น (หลาย variant) + ชื่อยาวเสี่ยง fuzzy ผิด.
+# ยูนีค + แท็บเล็ต — อยู่คนละ endpoint ("stash item overview") และ JSON คนละรูป (ชื่ออยู่ใน
+# line ตรง ๆ ไม่มี items[] ให้ map id). ราคา = ราคาที่ poe.ninja โชว์ (ไม่ดู roll/corrupt ของชิ้นจริง)
+# ชื่อซ้ำ (เช่น ฐานปกติ vs Runemastered, corrupted) เลือกตัวที่ขายกันเยอะสุด.
+#   slug unique-relics -> type "UniqueSanctumRelics" (ที่เหลือ PascalCase ของ slug)
+ITEM_BASE_URL = "https://poe.ninja/poe2/api/economy/stash/current/item/overview"
+UNIQUE_TYPES: tuple[str, ...] = (
+    "UniqueWeapons", "UniqueArmours", "UniqueAccessories", "UniqueFlasks",
+    "UniqueCharms", "UniqueJewels", "UniqueSanctumRelics", "UniqueTablets",
+)
+# ไม่ดึง PrecursorTablets: เป็นแท็บเล็ตธรรมดา (~1c) ชื่อเป็นแค่ฐาน ("Expedition Tablet")
+# ทำให้ป้ายเมนู "Expedition" ไป prefix-match ได้ราคาผิด ๆ และตัว magic/rare ในเกมมีชื่อ affix อยู่ดี.
+
+# ทุกหมวดที่ดึง. ลำดับสำคัญ: ชื่อซ้ำข้ามหมวด หมวดที่มาก่อนชนะ (exchange ก่อนยูนีค).
+ALL_TYPES: tuple[str, ...] = EXCHANGE_TYPES + UNIQUE_TYPES
 
 # poe.ninja กรอง bot ด้วย User-Agent/Referer — เลียนแบบ browser ปกติ.
 _USER_AGENT = (
@@ -64,7 +79,8 @@ def build_request(league: str, exchange_type: str) -> urllib.request.Request:
     slug = league.replace(" ", "").lower()
     type_slug = exchange_type.lower()
     query = urllib.parse.urlencode({"league": league, "type": exchange_type})
-    url = f"{BASE_URL}?{query}"
+    base = ITEM_BASE_URL if exchange_type in UNIQUE_TYPES else BASE_URL
+    url = f"{base}?{query}"
     headers = {
         "User-Agent": _USER_AGENT,
         "Referer": f"https://poe.ninja/poe2/economy/{slug}/{type_slug}",
@@ -83,6 +99,8 @@ def fetch_type(league: str, exchange_type: str, timeout: float = 30.0) -> dict[s
         raise PriceFetchError(f"{exchange_type}: HTTP {exc.code}") from exc
     except (urllib.error.URLError, TimeoutError) as exc:
         raise PriceFetchError(f"{exchange_type}: {exc}") from exc
+    if exchange_type in UNIQUE_TYPES:
+        return parse_item_response(raw)
     return parse_response(raw)
 
 
@@ -123,15 +141,7 @@ def parse_response(raw: str) -> dict[str, PriceEntry]:
         if item_id is not None and name is not None:
             name_map[item_id] = name
 
-    # rates[x] = กี่ x เท่ากับ 1 หน่วยของ primary. ถ้า primary คือ divine/exalted เอง
-    # rate ของมันคือ 1 โดยปริยาย (และมักไม่อยู่ใน rates).
-    core = obj.get("core") or {}
-    primary = core.get("primary") or "divine"
-    rates = core.get("rates") or {}
-    divine_per_primary = 1.0 if primary == "divine" else float(rates.get("divine") or 0.0)
-    exalted_per_primary = 1.0 if primary == "exalted" else float(rates.get("exalted") or 1.0)
-    chaos_per_primary = 1.0 if primary == "chaos" else float(rates.get("chaos") or 0.0)
-
+    to_entry = _entry_converter(obj.get("core") or {})
     for line in obj.get("lines") or []:
         line_id = line.get("id")
         if line_id is None or line_id not in name_map:
@@ -139,15 +149,63 @@ def parse_response(raw: str) -> dict[str, PriceEntry]:
         key = normalize(name_map[line_id])
         if not key:
             continue
-        primary_value = line.get("primaryValue")
-        if primary_value is None:
-            # poe.ninja รู้จักไอเทมแต่ยังไม่มีข้อมูลซื้อขาย — เก็บไว้แต่ mark ว่าไม่มีข้อมูล.
-            result[key] = PriceEntry(0.0, 0.0, has_market_data=False)
-            continue
-        primary_value = float(primary_value)
-        divine_value = primary_value * divine_per_primary
-        exalted_value = round(primary_value * exalted_per_primary, 1)
-        chaos_value = round(primary_value * chaos_per_primary, 1)
-        result[key] = PriceEntry(divine_value, exalted_value, chaos_value)
+        result[key] = to_entry(line.get("primaryValue"))
 
     return result
+
+
+def parse_item_response(raw: str) -> dict[str, PriceEntry]:
+    """แปลง JSON ของ stash item overview (ยูนีค/แท็บเล็ต) -> {key -> PriceEntry}.
+
+    ชื่อเดียวกันมีได้หลายบรรทัด (ฐานต่าง / Runemastered / corrupted / Normal-Magic-Rare)
+    แต่ OCR อ่านได้แค่ชื่อ — เลือกบรรทัดที่น่าจะเป็นชิ้นที่ผู้เล่นถืออยู่ที่สุด:
+    ไม่ corrupted ก่อน, มีราคาก่อน, แล้วขายกันเยอะสุด (listingCount).
+    """
+    obj = json.loads(raw)
+    if not isinstance(obj, dict):
+        raise ValueError("item overview ไม่ใช่ JSON object")
+    to_entry = _entry_converter(obj.get("core") or {})
+
+    best: dict[str, tuple[tuple, object]] = {}
+    for line in obj.get("lines") or []:
+        if not isinstance(line, dict):
+            continue
+        key = normalize(line.get("name") or "")
+        if not key:
+            continue
+        value = line.get("primaryValue")
+        rank = (
+            not line.get("corrupted", False),
+            value is not None,
+            line.get("listingCount") or 0,
+        )
+        if key not in best or rank > best[key][0]:
+            best[key] = (rank, value)
+
+    return {key: to_entry(value) for key, (_, value) in best.items()}
+
+
+def _entry_converter(core: dict):
+    """คืนฟังก์ชัน primaryValue -> PriceEntry ตามอัตราใน core ของ response นั้น.
+
+    rates[x] = กี่ x เท่ากับ 1 หน่วยของ primary. ถ้า primary คือ divine/exalted เอง
+    rate ของมันคือ 1 โดยปริยาย (และมักไม่อยู่ใน rates).
+    primaryValue = None -> poe.ninja รู้จักไอเทมแต่ยังไม่มีข้อมูลซื้อขาย (mark ไว้ ไม่ทิ้ง).
+    """
+    primary = core.get("primary") or "divine"
+    rates = core.get("rates") or {}
+    divine_per_primary = 1.0 if primary == "divine" else float(rates.get("divine") or 0.0)
+    exalted_per_primary = 1.0 if primary == "exalted" else float(rates.get("exalted") or 1.0)
+    chaos_per_primary = 1.0 if primary == "chaos" else float(rates.get("chaos") or 0.0)
+
+    def to_entry(primary_value) -> PriceEntry:
+        if primary_value is None:
+            return PriceEntry(0.0, 0.0, has_market_data=False)
+        primary_value = float(primary_value)
+        return PriceEntry(
+            primary_value * divine_per_primary,
+            round(primary_value * exalted_per_primary, 1),
+            round(primary_value * chaos_per_primary, 1),
+        )
+
+    return to_entry

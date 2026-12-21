@@ -15,7 +15,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from .client import EXCHANGE_TYPES, fetch_type
+from .client import ALL_TYPES, fetch_type
 from .leagues import DEFAULT_LEAGUE
 from .matcher import MatchResult, resolve
 from .models import PriceEntry, PriceSnapshot
@@ -33,7 +33,7 @@ class PriceRepository:
     ) -> None:
         self.league = league
         self.timeout = timeout
-        self.types = types if types is not None else EXCHANGE_TYPES
+        self.types = types if types is not None else ALL_TYPES
         self._lock = threading.Lock()
         self._snapshot = _EMPTY
         self._generation = 0
@@ -75,9 +75,12 @@ class PriceRepository:
         with ThreadPoolExecutor(max_workers=max(1, len(self.types))) as pool:
             results = list(pool.map(self._safe_fetch_type, self.types))
 
+        # ชื่อซ้ำข้ามหมวด: หมวดที่มาก่อนใน self.types ชนะ (exchange มาก่อนยูนีค —
+        # ราคา exchange เป็นของชิ้นเดียวกันเป๊ะ ส่วนยูนีคเป็นราคาคร่าว ๆ ตามชื่อ)
         merged: dict[str, PriceEntry] = {}
         for partial in results:
-            merged.update(partial)
+            for key, entry in partial.items():
+                merged.setdefault(key, entry)
 
         # ถ้าดึงรอบนี้ไม่ได้อะไรเลย (น่าจะเน็ตหลุดชั่วคราว) แต่เคยมีราคาแล้ว -> คงราคาเดิมไว้
         # ไม่งั้น auto-refresh ที่พลาดจะทำให้ราคาหายหมดจนกว่าจะถึงรอบถัดไป
