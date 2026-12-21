@@ -33,7 +33,7 @@ Release: bump `__version__` in `poe_price/__init__.py`, update `.github/whats-ne
 
 Two strictly separated layers:
 
-1. **Price core** (`models.py`, `normalizer.py`, `client.py`, `leagues.py`, `matcher.py`, `repository.py`) — **zero dependencies**, pure stdlib. Fetches 14 categories from the poe.ninja PoE2 exchange API, normalizes names, fuzzy-matches OCR output. `PriceRepository` is the public entry (cache + 30-min auto-refresh + `get`/`match`). Keep this layer dependency-free. Item names come from the API each fetch, so new items in existing categories need no code change; only a new poe.ninja category needs an `EXCHANGE_TYPES` entry.
+1. **Price core** (`models.py`, `normalizer.py`, `client.py`, `leagues.py`, `matcher.py`, `repository.py`) — **zero dependencies**, pure stdlib. Fetches 15 categories from the poe.ninja PoE2 exchange API, normalizes names, fuzzy-matches OCR output. `PriceRepository` is the public entry (cache + 30-min auto-refresh + `get`/`match`). Keep this layer dependency-free. Item names come from the API each fetch, so new items in existing categories need no code change; only a new poe.ninja category needs an `EXCHANGE_TYPES` entry.
 2. **Windows layer** — screen capture via raw ctypes/GDI (`capture.py`), OCR via the official Microsoft `winrt-*` bindings (`ocr/`, pluggable engine behind `ocr/base.py`), overlay via tkinter + ctypes window styles (`overlay.py`), global hotkeys via `RegisterHotKey` (`hotkeys.py`). `scan.py` chains capture → OCR → match. `app.py` wires everything.
 
 The only third-party deps in the whole project are the `winrt-*` OCR bindings.

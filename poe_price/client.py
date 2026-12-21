@@ -26,8 +26,9 @@ BASE_URL = "https://poe.ninja/poe2/api/economy/exchange/current/overview"
 # รายชื่อลีกทั้งหมด (host เดียวกับราคา — poe.ninja เท่านั้น ตาม SECURITY.md)
 LEAGUES_URL = "https://poe.ninja/poe2/api/data/index-state"
 
-# หมวด "GENERAL" ของ poe.ninja ที่ยิง exchange API ได้จริง (ยืนยันครบ 14 หมวดกับลีก
-# Conquerors of Wraeclast). ชื่อไอเทมในแต่ละหมวดมาจาก API ทุกรอบ — ไอเทมใหม่ในหมวดเดิม
+# หมวด "GENERAL" ของ poe.ninja ที่ยิง exchange API ได้จริง (ยืนยันครบ 15 หมวดกับลีก
+# Conquerors of Wraeclast). รายชื่อหมวดไม่มี API ให้ดึง (ฝังอยู่ใน JS ของหน้าเว็บ) —
+# เช็คหมวดใหม่ได้จาก sidebar หมวด General ที่ poe.ninja/poe2/economy. ชื่อไอเทมในแต่ละหมวดมาจาก API ทุกรอบ — ไอเทมใหม่ในหมวดเดิม
 # ตีราคาได้เองโดยไม่ต้องแก้โค้ด; ต้องแก้ตรงนี้เฉพาะตอน poe.ninja เพิ่ม "หมวดใหม่".
 # ครอบคลุมของที่โผล่ในเกือบทุก panel รวม alloy (อยู่ในหมวด Verisium). ต้นฉบับใช้แค่ 5
 # หมวด (Currency/Runes/Expedition/Verisium/UncutGems) เพราะทำเฉพาะ panel Verisium Remnant —
@@ -37,11 +38,12 @@ LEAGUES_URL = "https://poe.ninja/poe2/api/data/index-state"
 #   slug abyssal-bones  -> type "Abyss"
 #   slug breach-catalyst-> type "Breach"
 #   slug liquid-emotions-> type "Delirium"
+#   slug forgemarks-and-bloodmarks -> type "Forgemarks" (ของลีก Conquerors: Sanguar/Iron/Hide/Gold/Bloodvial)
 # (ที่เหลือ slug = PascalCase ของ slug ตรง ๆ). ทุก type ใช้ exchange endpoint + โครงสร้าง JSON เดียวกัน.
 EXCHANGE_TYPES: tuple[str, ...] = (
     "Currency", "Fragments", "UncutGems", "LineageSupportGems", "Essences",
     "SoulCores", "Idols", "Runes", "Expedition", "Verisium",
-    "Ritual", "Abyss", "Breach", "Delirium",
+    "Ritual", "Abyss", "Breach", "Delirium", "Forgemarks",
 )
 
 # หมวดที่ไม่ดึง: Unique* (weapons/armours/.../relics), UniqueTablets, PrecursorTablets

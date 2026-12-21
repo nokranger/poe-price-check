@@ -22,6 +22,9 @@
 🆕 **ไอเทมใหม่ในลีก:** ตีราคาได้เองอยู่แล้ว (ชื่อไอเทมดึงจาก poe.ninja ทุกรอบ)
 
 **มีอะไรใหม่**
+- 🩸 เพิ่มหมวด **Forgemarks & Bloodmarks** ของลีก Conquerors — Sanguar Resin/Thread/Oil,
+  Crimson/Sanguine/Sovereign Iron, Scarlet/Incurable/Undying Hide, Vermilion/Auric/Eternal Gold,
+  Raw Bloodstone, Bloodvial ต่าง ๆ (รวมเป็น 15 หมวด)
 - 🔄 ย้ายลีกอัตโนมัติเมื่อลีกที่ตั้งไว้จบ (เช็คตอนเปิดโปรแกรม และตอนกด F8 → "ดึงราคาใหม่ตอนนี้")
 - 🏝️ ลีกดีฟอลต์: Conquerors of Wraeclast · สถานะ "พร้อม!" บอกชื่อลีกที่ใช้อยู่ด้วย
 - 🐞 แก้บั๊ก v0.1.8: บางครั้งเปิดโปรแกรมแล้วสถานะค้างที่ "กำลังดึงราคาครั้งแรก…" ไม่ไปต่อ
