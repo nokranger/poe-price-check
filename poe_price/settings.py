@@ -13,11 +13,12 @@ from tkinter import ttk
 
 from .config import AppConfig
 from .hotkeys import KEY_ORDER
+from .leagues import DEFAULT_LEAGUE
 
 _CURRENCIES = ["divine", "exalted", "chaos"]
 # fallback เมื่อยังดึงรายชื่อลีกจาก poe.ninja ไม่ได้ (เพิ่งเปิด/เน็ตพัง) —
-# ปกติรายการจริงมาจาก client.fetch_leagues() ผ่านพารามิเตอร์ leagues ของ open_settings
-_LEAGUE_SUGGESTIONS = ["Forbidden Rites", "HC Forbidden Rites", "Standard", "Runes of Aldur"]
+# ปกติรายการจริงมาจาก client.fetch_league_index() ผ่านพารามิเตอร์ leagues ของ open_settings
+_LEAGUE_SUGGESTIONS = [DEFAULT_LEAGUE, f"HC {DEFAULT_LEAGUE}", "Standard", "Hardcore"]
 
 # ลิงก์สนับสนุน (YouTube membership) — เปิดในเบราว์เซอร์ ไม่ล็อกฟีเจอร์ใด ๆ
 SUPPORT_URL = "https://www.youtube.com/c/NokrangerChannel/join"
@@ -68,7 +69,8 @@ def open_help(parent: tk.Misc) -> tk.Toplevel:
 
     add("เคล็ดลับ", "h")
     add("•  เลื่อนหน้า/เปลี่ยนของ แล้วกด F9 ใหม่ เพื่ออ่านอีกรอบ")
-    add("•  เปลี่ยนลีกได้ในช่อง League (เช่น HC Forbidden Rites)")
+    add("•  ลีกจบเมื่อไหร่ โปรแกรมเปลี่ยนเป็นลีกใหม่ให้เอง (HC ไป HC)")
+    add("•  อยากเลือกเองก็ได้ ในช่อง League")
     add("•  ราคาอัปเดตเองทุก 30 นาที — อยากได้สดกด “ดึงราคาใหม่ตอนนี้”")
 
     add("ราคาไม่ขึ้น? เช็คนี่", "h")

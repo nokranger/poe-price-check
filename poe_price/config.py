@@ -10,6 +10,8 @@ import json
 import os
 from dataclasses import asdict, dataclass
 
+from .leagues import DEFAULT_LEAGUE
+
 APP_NAME = "PoePriceHelper"
 
 
@@ -26,7 +28,7 @@ def config_path() -> str:
 
 @dataclass
 class AppConfig:
-    league: str = "Forbidden Rites"  # ลีกปัจจุบัน (poe.ninja slug: forbiddenrites)
+    league: str = DEFAULT_LEAGUE  # ลีกจบเมื่อไหร่ app ย้ายให้เองตอนเปิด (ดู leagues.py)
     # พื้นที่จับภาพ (left, top, width, height); None = ยังไม่ได้ calibrate
     region: tuple[int, int, int, int] | None = None
     scan_interval: float = 1.0          # วินาทีต่อรอบสแกน
@@ -58,7 +60,7 @@ class AppConfig:
             return cls()
         region = data.get("region")
         cfg = cls(
-            league=data.get("league", "Forbidden Rites"),
+            league=data.get("league", DEFAULT_LEAGUE),
             region=tuple(region) if region else None,
             scan_interval=float(data.get("scan_interval", 1.0)),
             currency=data.get("currency", "divine"),

@@ -16,6 +16,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 from .client import EXCHANGE_TYPES, fetch_type
+from .leagues import DEFAULT_LEAGUE
 from .matcher import MatchResult, resolve
 from .models import PriceEntry, PriceSnapshot
 
@@ -26,7 +27,7 @@ _EMPTY = PriceSnapshot(prices={}, keys_by_length={}, fetched_at=None)
 class PriceRepository:
     def __init__(
         self,
-        league: str = "Forbidden Rites",
+        league: str = DEFAULT_LEAGUE,
         timeout: float = 30.0,
         types: tuple[str, ...] | None = None,
     ) -> None:

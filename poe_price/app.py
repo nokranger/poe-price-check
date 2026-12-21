@@ -54,6 +54,8 @@ class App:
         self._busy = False          # กำลังสแกนอยู่ (กันกดซ้อน)
         self._last_rows = None       # ผลสแกนล่าสุด (re-render ตอนสลับหน่วยเงินโดยไม่ต้องสแกนใหม่)
         self._leagues: list[str] | None = None  # รายชื่อลีกจาก poe.ninja (None = ยังดึงไม่ได้ -> ใช้ fallback)
+        # repo.league อาจถูก worker (_sync_leagues) เปลี่ยนตอนย้ายลีกอัตโนมัติ — ส่วน config
+        # ต้องแก้/บันทึกบน Tk thread เท่านั้น ผ่าน queue ("league_switched")
 
     # ---- lifecycle ---------------------------------------------------------
 
@@ -67,21 +69,46 @@ class App:
         self.overlay.root.mainloop()
 
     def _initial_fetch(self) -> None:
-        """ดึงราคาครั้งแรก + ตั้ง auto-refresh ทุก 30 นาที. รายงานผลจริงผ่าน status."""
-        self.repo.start_auto_refresh()
-        # ดึงรายชื่อลีกไว้เติมดรอปดาวน์ในหน้า Settings — พลาดได้ไม่เป็นไร (มี fallback)
+        """เช็คลีก (ย้ายให้ถ้าลีกเดิมจบแล้ว) -> ดึงราคาครั้งแรก + ตั้ง auto-refresh ทุก 30 นาที.
+        ต้องโพสต์สถานะสุดท้ายเสมอ ไม่งั้นจอค้างที่ "กำลังดึงราคาครั้งแรก…"."""
+        switched_from = self._sync_leagues()
         try:
-            from .client import PriceFetchError, fetch_leagues
-            self.queue.put(("leagues", fetch_leagues()))
-        except PriceFetchError:
-            pass
+            self.repo.start_auto_refresh()
+        except Exception as exc:
+            print(f"[initial fetch] {exc!r}")
+        self.queue.put(("status", self._ready_text(switched_from)))
+
+    def _sync_leagues(self) -> str | None:
+        """ดึงรายชื่อลีกไปเติมดรอปดาวน์ + ถ้าลีกที่ตั้งไว้จบแล้ว ย้ายไปลีกปัจจุบันประเภทเดียวกัน.
+        คืนชื่อลีกเดิมถ้ามีการย้าย. รันบน background thread; พลาดได้ไม่เป็นไร (ใช้ลีกเดิมต่อ)."""
+        from .client import fetch_league_index
+
+        try:
+            index = fetch_league_index()
+        except Exception as exc:
+            print(f"[leagues] {exc}")
+            return None
+        self.queue.put(("leagues", index.names))
+        old = self.repo.league
+        new = index.successor(old)
+        if new is None:
+            return None
+        self.repo.league = new
+        self.queue.put(("league_switched", (old, new)))
+        return old
+
+    def _ready_text(self, switched_from: str | None) -> str:
         c = self.config
+        league = self.repo.league
         n = self.repo.item_count
         if n > 0:
-            self.queue.put(("status", f"พร้อม! ได้ราคา {n} รายการ — {c.toggle_key} แสดง/ซ่อน · "
-                                       f"{c.currency_key} หน่วยเงิน · F8 ตั้งค่า"))
+            text = (f"พร้อม! ได้ราคา {n} รายการ (ลีก {league}) — {c.toggle_key} แสดง/ซ่อน · "
+                    f"{c.currency_key} หน่วยเงิน · F8 ตั้งค่า")
         else:
-            self.queue.put(("status", "ดึงราคาไม่ได้ (เช็คเน็ต/ชื่อลีก) — กด F8 → 'ดึงราคาใหม่ตอนนี้'"))
+            text = f"ดึงราคาลีก {league} ไม่ได้ (เช็คเน็ต/ชื่อลีก) — กด F8 → 'ดึงราคาใหม่ตอนนี้'"
+        if switched_from:
+            text = f"ลีก {switched_from} จบแล้ว → เปลี่ยนเป็น {league} ให้อัตโนมัติ · {text}"
+        return text
 
     def _start_hotkeys(self) -> None:
         """สร้าง+เริ่ม HotkeyListener จากปุ่มใน config (เรียกซ้ำได้ตอนเปลี่ยนปุ่ม)."""
@@ -151,6 +178,11 @@ class App:
                     self._status(payload)
                 elif action == "leagues":
                     self._leagues = payload
+                elif action == "league_switched":
+                    old, new = payload
+                    if self.config.league == old:  # ผู้ใช้ไม่ได้เปลี่ยนลีกเองระหว่างนั้น
+                        self.config.league = new
+                        self.config.save()
         except queue.Empty:
             pass
         if self._running:
@@ -218,19 +250,17 @@ class App:
         threading.Thread(target=self._refetch, daemon=True).start()
 
     def _refetch(self) -> None:
+        # เช็คลีกทุกครั้งที่กด refresh: เติมดรอปดาวน์ถ้าตอนเปิดพลาด + จับลีกที่จบระหว่างเปิดค้างไว้
+        switched_from = self._sync_leagues()
         try:
             snap = self.repo.fetch()
-            self.queue.put(("status", f"ดึงราคาใหม่แล้ว ({snap.item_count} รายการ) — "
-                                       f"{self.config.toggle_key} แสดงราคา"))
+            text = (f"ดึงราคาใหม่แล้ว ({snap.item_count} รายการ, ลีก {self.repo.league}) — "
+                    f"{self.config.toggle_key} แสดงราคา")
+            if switched_from:
+                text = f"ลีก {switched_from} จบแล้ว → เปลี่ยนเป็น {self.repo.league} ให้อัตโนมัติ · {text}"
+            self.queue.put(("status", text))
         except Exception as exc:
             self.queue.put(("status", f"ดึงราคาไม่ได้: {exc}"))
-        # ถ้าตอนเปิดโปรแกรมดึงรายชื่อลีกพลาด (เน็ตล่มชั่วคราว) ลองใหม่ตอนกด refresh
-        if self._leagues is None:
-            try:
-                from .client import PriceFetchError, fetch_leagues
-                self.queue.put(("leagues", fetch_leagues()))
-            except PriceFetchError:
-                pass
 
     # ---- worker (รันบน background thread) ----------------------------------
 
@@ -381,18 +411,35 @@ def _warn_already_running() -> None:
     )
 
 
+def _warn_startup_failed(log_path: str | None) -> None:
+    import ctypes
+
+    where = (f"รายละเอียดอยู่ในไฟล์:\n{log_path}\n\nส่งไฟล์นี้ให้ผู้พัฒนาได้เลย"
+             if log_path else "รายละเอียดอยู่ในหน้าต่าง console")
+    ctypes.windll.user32.MessageBoxW(
+        None,
+        f"PoE Price Check เปิดไม่สำเร็จ\n\n{where}",
+        "PoE Price Check",
+        0x10,  # MB_ICONERROR
+    )
+
+
 def main() -> int:
     import argparse
     import os
     import sys
 
     # โหมด --windowed (ไม่มี console) ทำให้ sys.stdout/stderr เป็น None -> print() จะพัง
-    # จึง redirect ไปไฟล์ log แทน (อยู่ที่ %LOCALAPPDATA%\PoePriceHelper\log.txt) เผื่อ debug
+    # จึง redirect ไปไฟล์ log แทน (อยู่ที่ %LOCALAPPDATA%\PoePriceHelper\log.txt) เผื่อ debug.
+    # buffering=1 (เขียนทีละบรรทัด): ไม่งั้นถ้าโปรแกรมพัง/ถูกฆ่า log จะว่างเปล่า ไม่เหลือเบาะแส
+    log_path = None
     if sys.stdout is None or sys.stderr is None:
         try:
             from .config import data_dir
-            logf = open(os.path.join(data_dir(), "log.txt"), "w", encoding="utf-8")
+            log_path = os.path.join(data_dir(), "log.txt")
+            logf = open(log_path, "w", encoding="utf-8", buffering=1)
         except Exception:
+            log_path = None
             logf = open(os.devnull, "w")
         if sys.stdout is None:
             sys.stdout = logf
@@ -438,7 +485,16 @@ def main() -> int:
     print(f"league={config.league}  (สแกนทั้งจอ)")
     print(f"เปิด overlay — {config.toggle_key} แสดง/ซ่อน · {config.currency_key} หน่วยเงิน · "
           f"F8 ตั้งค่า · Ctrl+Alt+Q ออก")
-    App(config).run()
+    exit_code = 0
+    try:
+        App(config).run()
+    except Exception:
+        # .exe แบบ --windowed ไม่มีหน้าต่าง cmd ให้เห็น error — ถ้าไม่เด้งบอก ผู้ใช้จะเห็นแค่
+        # "กดเปิดแล้วไม่มีอะไรขึ้น" แล้วไม่มีใครรู้ว่าพังเพราะอะไร
+        import traceback
+        traceback.print_exc()
+        _warn_startup_failed(log_path)
+        exit_code = 1
 
     # การันตีปิดสนิท: หลัง mainloop จบ บังคับจบโปรเซสทันที กัน native thread (message
     # loop ของปุ่มลัด ฯลฯ) ค้างจน .exe ไม่ยอมหายไปจาก Task Manager
@@ -447,8 +503,8 @@ def main() -> int:
             stream.flush()
         except Exception:
             pass
-    os._exit(0)
-    return 0
+    os._exit(exit_code)
+    return exit_code
 
 
 if __name__ == "__main__":

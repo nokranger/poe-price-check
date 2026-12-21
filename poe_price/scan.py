@@ -14,6 +14,7 @@ import re
 import sys
 from dataclasses import dataclass
 
+from .leagues import DEFAULT_LEAGUE
 from .matcher import MatchResult
 from .ocr.base import OcrEngine, OcrLine, OcrResult
 from .repository import PriceRepository
@@ -102,7 +103,7 @@ def _main(argv: list[str] | None = None) -> int:
             pass
 
     parser = argparse.ArgumentParser(prog="poe_price.scan", description="จับภาพหน้าจอ -> อ่านราคา PoE2")
-    parser.add_argument("league", nargs="?", default="Forbidden Rites")
+    parser.add_argument("league", nargs="?", default=DEFAULT_LEAGUE)
     parser.add_argument("--region", "-r", nargs=4, type=int, metavar=("L", "T", "W", "H"),
                         help="พื้นที่ที่จะจับ (ซ้าย บน กว้าง สูง). ไม่ใส่ = ทั้งจอ")
     parser.add_argument("--all", action="store_true", help="โชว์ทุกบรรทัดรวมที่จับคู่ไม่ได้")

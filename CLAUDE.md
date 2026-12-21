@@ -15,8 +15,8 @@ py run.py                                  # run the full overlay app
 py run.py --selftest                       # verify OCR works (must print "SELFTEST OK")
 py -m unittest discover -s tests -v        # run all tests (offline: no network, no screen)
 py -m unittest tests.test_matcher -v       # run a single test module
-py -m poe_price "Forbidden Rites" -s "Divine Orb"   # CLI price lookup (no overlay)
-py -m poe_price.scan "Forbidden Rites"     # capture screen -> OCR -> prices in terminal
+py -m poe_price -s "Divine Orb"            # CLI price lookup (no overlay); league defaults to DEFAULT_LEAGUE
+py -m poe_price.scan                       # capture screen -> OCR -> prices in terminal
 ```
 
 Build (.exe): double-click `build.bat` (onefile) or `build-onedir.bat` (onedir + zip + SHA256 — flagged far less by antivirus). Requires Python 3.13 on Windows 10/11.
@@ -33,7 +33,7 @@ Release: bump `__version__` in `poe_price/__init__.py`, update `.github/whats-ne
 
 Two strictly separated layers:
 
-1. **Price core** (`models.py`, `normalizer.py`, `client.py`, `matcher.py`, `repository.py`) — **zero dependencies**, pure stdlib. Fetches 14 categories from the poe.ninja PoE2 exchange API, normalizes names, fuzzy-matches OCR output. `PriceRepository` is the public entry (cache + 30-min auto-refresh + `get`/`match`). Keep this layer dependency-free.
+1. **Price core** (`models.py`, `normalizer.py`, `client.py`, `leagues.py`, `matcher.py`, `repository.py`) — **zero dependencies**, pure stdlib. Fetches 14 categories from the poe.ninja PoE2 exchange API, normalizes names, fuzzy-matches OCR output. `PriceRepository` is the public entry (cache + 30-min auto-refresh + `get`/`match`). Keep this layer dependency-free. Item names come from the API each fetch, so new items in existing categories need no code change; only a new poe.ninja category needs an `EXCHANGE_TYPES` entry.
 2. **Windows layer** — screen capture via raw ctypes/GDI (`capture.py`), OCR via the official Microsoft `winrt-*` bindings (`ocr/`, pluggable engine behind `ocr/base.py`), overlay via tkinter + ctypes window styles (`overlay.py`), global hotkeys via `RegisterHotKey` (`hotkeys.py`). `scan.py` chains capture → OCR → match. `app.py` wires everything.
 
 The only third-party deps in the whole project are the `winrt-*` OCR bindings.
@@ -43,6 +43,7 @@ The only third-party deps in the whole project are the `winrt-*` OCR bindings.
 - **Threading:** tkinter lives on the main thread ONLY. Hotkey/worker threads communicate back exclusively through a `queue.Queue` that Tk polls with `root.after`. Never touch Tk objects from another thread.
 - **DPI:** `set_dpi_aware()` must be called **before** creating Tk (done in `App.__init__`), otherwise capture/overlay coordinates diverge on scaled displays.
 - **Overlay window styles:** `WS_EX_TRANSPARENT` (click-through) + `WS_EX_NOACTIVATE` (never steals focus from the game) are load-bearing safety properties documented in SECURITY.md — don't remove them.
+- **Leagues:** `leagues.DEFAULT_LEAGUE` is the single default (config, repository, CLIs, Settings fallback all import it). On startup and on manual refresh, `App._sync_leagues` reads poe.ninja `index-state`; if the configured league is in `oldEconomyLeagues` it moves to the first current league with the same hardcore flag. Background threads that touch the network must never let an exception escape before posting their final status — an escaped exception silently kills the thread and freezes the status line (the v0.1.8 "won't open" bug).
 - **Matching order:** gem (type+level pinned) → exact → prefix (≥10 chars) → fuzzy Levenshtein (>0.84), plus OCR digit-confusion fixes (1↔l/I) in `parse_quantity`. Tests in `tests/` encode this behavior.
 
 ### Security posture (from SECURITY.md — preserve it)

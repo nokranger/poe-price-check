@@ -12,11 +12,13 @@ dict ของ {key -> PriceEntry}. ใช้ urllib จาก standard library 
 
 from __future__ import annotations
 
+import http.client
 import json
 import urllib.error
 import urllib.parse
 import urllib.request
 
+from .leagues import LeagueIndex, parse_index_state
 from .models import PriceEntry
 from .normalizer import normalize
 
@@ -24,7 +26,9 @@ BASE_URL = "https://poe.ninja/poe2/api/economy/exchange/current/overview"
 # รายชื่อลีกทั้งหมด (host เดียวกับราคา — poe.ninja เท่านั้น ตาม SECURITY.md)
 LEAGUES_URL = "https://poe.ninja/poe2/api/data/index-state"
 
-# หมวด "GENERAL" ของ poe.ninja ที่ยิง exchange API ได้จริง (ยืนยันกับลีก Runes of Aldur).
+# หมวด "GENERAL" ของ poe.ninja ที่ยิง exchange API ได้จริง (ยืนยันครบ 14 หมวดกับลีก
+# Conquerors of Wraeclast). ชื่อไอเทมในแต่ละหมวดมาจาก API ทุกรอบ — ไอเทมใหม่ในหมวดเดิม
+# ตีราคาได้เองโดยไม่ต้องแก้โค้ด; ต้องแก้ตรงนี้เฉพาะตอน poe.ninja เพิ่ม "หมวดใหม่".
 # ครอบคลุมของที่โผล่ในเกือบทุก panel รวม alloy (อยู่ในหมวด Verisium). ต้นฉบับใช้แค่ 5
 # หมวด (Currency/Runes/Expedition/Verisium/UncutGems) เพราะทำเฉพาะ panel Verisium Remnant —
 # เราดึงกว้างกว่าเพื่อตีราคาของทั่วไปได้. ปรับชุดได้ผ่าน PriceRepository(types=...).
@@ -80,10 +84,12 @@ def fetch_type(league: str, exchange_type: str, timeout: float = 30.0) -> dict[s
     return parse_response(raw)
 
 
-def fetch_leagues(timeout: float = 10.0) -> list[str]:
-    """ดึงรายชื่อลีกปัจจุบันทั้งหมดจาก poe.ninja. ถ้า fail จะ raise PriceFetchError.
+def fetch_league_index(timeout: float = 10.0) -> LeagueIndex:
+    """ดึงรายชื่อลีก (เล่นอยู่ + จบแล้ว) จาก poe.ninja. ทุกความผิดพลาด -> PriceFetchError.
 
-    ใช้เติมตัวเลือกลีกในหน้า Settings อัตโนมัติ — ลีกใหม่มาไม่ต้องออกเวอร์ชันใหม่.
+    ต้องห่อทุกแบบ (เน็ตหลุดกลางทาง, ได้หน้า HTML แทน JSON ฯลฯ) ไม่ใช่แค่ HTTP/URL error —
+    ผู้เรียกรันบน background thread ตอนเปิดโปรแกรม ถ้ามี exception หลุดไป thread จะตาย
+    แล้วสถานะบนจอค้างที่ "กำลังดึงราคาครั้งแรก…" ตลอด (บั๊กของ v0.1.8).
     """
     headers = {
         "User-Agent": _USER_AGENT,
@@ -94,23 +100,11 @@ def fetch_leagues(timeout: float = 10.0) -> list[str]:
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             raw = resp.read().decode("utf-8")
+        return parse_index_state(raw)
     except urllib.error.HTTPError as exc:
         raise PriceFetchError(f"leagues: HTTP {exc.code}") from exc
-    except (urllib.error.URLError, TimeoutError) as exc:
-        raise PriceFetchError(f"leagues: {exc}") from exc
-    return parse_leagues(raw)
-
-
-def parse_leagues(raw: str) -> list[str]:
-    """แปลง JSON ของ index-state -> รายชื่อลีก (คงลำดับจาก API: ลีกใหม่มาก่อน).
-    ฟังก์ชันบริสุทธิ์ แยกไว้ให้เทสต์ offline ได้เหมือน parse_response."""
-    obj = json.loads(raw)
-    names: list[str] = []
-    for league in obj.get("economyLeagues") or []:
-        name = league.get("name")
-        if isinstance(name, str) and name and name not in names:
-            names.append(name)
-    return names
+    except (OSError, ValueError, http.client.HTTPException) as exc:
+        raise PriceFetchError(f"leagues: {exc!r}") from exc
 
 
 def parse_response(raw: str) -> dict[str, PriceEntry]:
