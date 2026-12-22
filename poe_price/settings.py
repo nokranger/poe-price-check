@@ -11,7 +11,7 @@ import webbrowser
 from tkinter import font as tkfont
 from tkinter import ttk
 
-from .config import AppConfig
+from .config import AUTO_HIDE_CHOICES, AppConfig
 from .hotkeys import KEY_ORDER
 from .leagues import DEFAULT_LEAGUE
 
@@ -26,6 +26,10 @@ SUPPORT_URL = "https://www.youtube.com/c/NokrangerChannel/join"
 # ฟอนต์ที่ไทยคมชัด (มีในทุก Windows; ถ้าไม่มี Tk จะ fallback ให้เอง)
 _FONT = "Leelawadee UI"
 _FG = "#1a1a1a"          # สีตัวอักษรเข้ม อ่านชัด
+
+
+def _hide_label(seconds: int) -> str:
+    return f"{seconds} วินาที" if seconds else "ไม่หายเอง (กดปุ่มซ้ำ)"
 
 
 def _fonts():
@@ -70,6 +74,7 @@ def open_help(parent: tk.Misc) -> tk.Toplevel:
 
     add("เคล็ดลับ", "h")
     add("•  เลื่อนหน้า/เปลี่ยนของ แล้วกด F9 ใหม่ เพื่ออ่านอีกรอบ")
+    add("•  ราคาจาก F9 / F7 หายเองใน 30 วินาที — ปรับหรือปิดได้ในหน้าตั้งค่า (F8)")
     add("•  ลีกจบเมื่อไหร่ โปรแกรมเปลี่ยนเป็นลีกใหม่ให้เอง (HC ไป HC)")
     add("•  อยากเลือกเองก็ได้ ในช่อง League")
     add("•  ราคาอัปเดตเองทุก 30 นาที — อยากได้สดกด “ดึงราคาใหม่ตอนนี้”")
@@ -178,16 +183,23 @@ def open_settings(parent: tk.Misc, config: AppConfig, on_save, on_refresh=None, 
     ttk.Scale(frm, from_=60, to=255, variable=alpha_var, orient="horizontal",
               length=210).grid(row=8, column=1, **pad)
 
+    # หายเอง (F9/F7) — ป้าย Ctrl+C หายเองใน 15 วินาทีอยู่แล้ว
+    row_label(9, "ราคาหายเอง (Auto-hide)")
+    hide_choices = {_hide_label(n): n for n in sorted({*AUTO_HIDE_CHOICES, config.auto_hide})}
+    hide_var = tk.StringVar(value=_hide_label(config.auto_hide))
+    ttk.Combobox(frm, textvariable=hide_var, width=24, state="readonly", font=f["base"],
+                 values=list(hide_choices)).grid(row=9, column=1, **pad)
+
     # โหมด Ctrl+C + ราคาเทรด GGG (ต่อเน็ตเพิ่มอีกที่ จึงปิดไว้เป็นค่าเริ่มต้น)
     clip_var = tk.BooleanVar(value=config.clipboard_mode)
     trade_var = tk.BooleanVar(value=config.trade_enabled)
     ttk.Checkbutton(frm, text="โหมด Ctrl+C — กด Ctrl+C บนไอเทมในเกม = ขึ้นราคาข้างเมาส์",
-                    variable=clip_var).grid(row=9, column=0, columnspan=2, sticky="w", padx=10, pady=(6, 2))
+                    variable=clip_var).grid(row=10, column=0, columnspan=2, sticky="w", padx=10, pady=(6, 2))
     ttk.Checkbutton(frm, text="ถามราคาเทรดจริงจาก pathofexile.com ด้วย (ยูนีค, ต่อเน็ตเพิ่ม)",
-                    variable=trade_var).grid(row=10, column=0, columnspan=2, sticky="w", padx=10, pady=(2, 6))
+                    variable=trade_var).grid(row=11, column=0, columnspan=2, sticky="w", padx=10, pady=(2, 6))
 
     msg = ttk.Label(frm, text="", style="Lbl.TLabel", foreground="#c0392b")
-    msg.grid(row=11, column=0, columnspan=2, sticky="w", padx=10)
+    msg.grid(row=12, column=0, columnspan=2, sticky="w", padx=10)
 
     def save() -> None:
         keys = (toggle_var.get(), currkey_var.get(), iconkey_var.get())
@@ -205,6 +217,7 @@ def open_settings(parent: tk.Misc, config: AppConfig, on_save, on_refresh=None, 
             "currency_key": currkey_var.get(),
             "icon_key": iconkey_var.get(),
             "window_alpha": int(alpha_var.get()),
+            "auto_hide": hide_choices[hide_var.get()],
             "clipboard_mode": bool(clip_var.get()),
             "trade_enabled": bool(trade_var.get()),
         }
@@ -212,29 +225,29 @@ def open_settings(parent: tk.Misc, config: AppConfig, on_save, on_refresh=None, 
         on_save(result)
 
     btns = ttk.Frame(frm)
-    btns.grid(row=12, column=0, columnspan=2, pady=(18, 0))
+    btns.grid(row=13, column=0, columnspan=2, pady=(18, 0))
     ttk.Button(btns, text="บันทึก (Save)", command=save).grid(row=0, column=0, padx=10)
     ttk.Button(btns, text="ยกเลิก (Cancel)", command=win.destroy).grid(row=0, column=1, padx=10)
 
     if on_quit is not None:
-        ttk.Separator(frm, orient="horizontal").grid(row=13, column=0, columnspan=2, sticky="ew", pady=(16, 6))
+        ttk.Separator(frm, orient="horizontal").grid(row=14, column=0, columnspan=2, sticky="ew", pady=(16, 6))
 
         def quit_app() -> None:
             win.destroy()
             on_quit()
 
-        ttk.Button(frm, text="⨯  ปิดโปรแกรม (Quit)", command=quit_app).grid(row=14, column=0, columnspan=2, pady=(2, 0))
+        ttk.Button(frm, text="⨯  ปิดโปรแกรม (Quit)", command=quit_app).grid(row=15, column=0, columnspan=2, pady=(2, 0))
         ttk.Label(frm, text="(หรือกด Ctrl+Alt+Q ได้ทุกเมื่อ)", style="Dim.TLabel").grid(
-            row=15, column=0, columnspan=2)
+            row=16, column=0, columnspan=2)
 
-    ttk.Separator(frm, orient="horizontal").grid(row=16, column=0, columnspan=2, sticky="ew", pady=(14, 8))
+    ttk.Separator(frm, orient="horizontal").grid(row=17, column=0, columnspan=2, sticky="ew", pady=(14, 8))
     support = ttk.Label(frm, text="❤  สนับสนุนผู้พัฒนา — สมัครสมาชิกช่อง Nokranger (YouTube)",
                         foreground="#cc0000", cursor="hand2", style="Lbl.TLabel")
-    support.grid(row=17, column=0, columnspan=2)
+    support.grid(row=18, column=0, columnspan=2)
     support.bind("<Button-1>", lambda _e: webbrowser.open(SUPPORT_URL))
 
     ttk.Label(frm, text="ข้อมูลราคาจาก poe.ninja", style="Dim.TLabel").grid(
-        row=18, column=0, columnspan=2, pady=(6, 0))
+        row=19, column=0, columnspan=2, pady=(6, 0))
 
     win.transient(parent)
     win.grab_set()

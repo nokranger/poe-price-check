@@ -37,6 +37,8 @@ _VK_F8 = 0x77  # เปิดหน้า Settings (ปุ่มตายตั�
 # ลำดับหน่วยเงินที่สลับด้วยปุ่ม currency
 _CURRENCIES = ("divine", "exalted", "chaos")
 
+_POPUP_SECONDS = 15  # ป้าย Ctrl+C หายเองใน
+
 
 class App:
     def __init__(self, config: AppConfig) -> None:
@@ -63,7 +65,7 @@ class App:
         self._clip_seq: int | None = None
         self._popup: dict | None = None   # ป้ายราคาของชิ้นที่ก๊อปล่าสุด {quote, trade, pos}
         self._popup_token = 0             # กันผลเทรดที่มาช้าไปทับป้ายของชิ้นใหม่
-        self._popup_hide = None           # after-id ของการซ่อนป้ายอัตโนมัติ
+        self._hide_timer = None           # after-id ของการซ่อนอัตโนมัติ (ใช้ร่วมกันทุกโหมด)
         self._trade = None                # TradeClient (สร้างตอนใช้ครั้งแรก)
         # repo.league อาจถูก worker (_sync_leagues) เปลี่ยนตอนย้ายลีกอัตโนมัติ — ส่วน config
         # ต้องแก้/บันทึกบน Tk thread เท่านั้น ผ่าน queue ("league_switched")
@@ -219,10 +221,7 @@ class App:
     def _toggle(self) -> None:
         # toggle one-shot: โชว์อยู่ -> ซ่อน. ไม่งั้น -> สแกนทั้งจอ "ครั้งเดียว" แล้วค้างไว้ (ไม่วน = ไม่กะพริบ)
         if self._showing:
-            self.overlay.clear()
-            self._showing = False
-            self._popup = None
-            self._icon_rows = None
+            self._hide_all()
             self._status(f"ซ่อนแล้ว ({self.config.currency}) — {self.config.toggle_key} แสดงราคา")
             return
         if self._busy:
@@ -237,10 +236,7 @@ class App:
             return
         showing_icons = self._icon_rows is not None
         # ล้างป้ายเดิมก่อนเสมอ ไม่งั้นป้ายของเราเองจะติดไปในภาพที่จับ
-        self.overlay.clear()
-        self._showing = False
-        self._popup = None
-        self._icon_rows = None
+        self._hide_all()
         if showing_icons:
             self._status(f"ซ่อนแล้ว ({self.config.currency}) — {self.config.icon_key} จำรูปใหม่")
             return
@@ -249,6 +245,29 @@ class App:
         # รอให้จอวาดใหม่โดยไม่มีป้ายเดิมก่อนค่อยจับภาพ
         self.overlay.root.after(80, lambda: threading.Thread(
             target=self._icon_scan_once, daemon=True).start())
+
+    def _hide_all(self) -> None:
+        """ล้างป้ายทุกแบบออกจากจอ + ยกเลิกตัวจับเวลา."""
+        self._cancel_hide()
+        self.overlay.clear()
+        self._showing = False
+        self._popup = None
+        self._icon_rows = None
+
+    def _cancel_hide(self) -> None:
+        if self._hide_timer is not None:
+            self.overlay.root.after_cancel(self._hide_timer)
+            self._hide_timer = None
+
+    def _hide_after(self, seconds: int) -> None:
+        """ซ่อนเองเมื่อครบเวลา (0 = ไม่ซ่อน). วาดใหม่ทุกครั้ง (เช่น F6 สลับหน่วย) = เริ่มนับใหม่."""
+        self._cancel_hide()
+        if seconds > 0:
+            self._hide_timer = self.overlay.root.after(seconds * 1000, self._hide_all)
+
+    def _hide_hint(self) -> str:
+        """ข้อความต่อท้ายปุ่มซ่อนในบรรทัดสถานะ."""
+        return f" (หายเองใน {self.config.auto_hide} วิ)" if self.config.auto_hide > 0 else ""
 
     def _cycle_currency(self) -> None:
         cur = self.config.currency if self.config.currency in _CURRENCIES else "divine"
@@ -284,6 +303,7 @@ class App:
         c.currency_key = new["currency_key"]
         c.icon_key = new["icon_key"]
         c.window_alpha = new["window_alpha"]
+        c.auto_hide = new["auto_hide"]
         c.clipboard_mode = new["clipboard_mode"]
         c.trade_enabled = new["trade_enabled"]
         c.save()
@@ -400,18 +420,8 @@ class App:
         self._last_rows = None
         self._icon_rows = None
         self._status(f"Ctrl+C: {q.title} — {self.config.toggle_key} ซ่อน")
-        # ป้ายไม่ควรค้างบังจอตอนเล่น — ซ่อนเองถ้าไม่มีอะไรใหม่ 15 วินาที
-        if self._popup_hide is not None:
-            self.overlay.root.after_cancel(self._popup_hide)
-        token = self._popup_token
-        self._popup_hide = self.overlay.root.after(15000, lambda: self._hide_popup(token))
-
-    def _hide_popup(self, token: int) -> None:
-        self._popup_hide = None
-        if self._popup is not None and token == self._popup_token:
-            self._popup = None
-            self.overlay.clear()
-            self._showing = False
+        # ป้ายไม่ควรค้างบังจอตอนเล่น — ซ่อนเองเสมอ ไม่ขึ้นกับ auto_hide ของ F9/F7
+        self._hide_after(_POPUP_SECONDS)
 
     def _trade_worker(self, token: int, item, snap) -> None:
         """ถามราคาเทรด GGG บน background thread — ห้ามให้ exception หลุด (ป้ายจะค้าง "กำลังถาม…")."""
@@ -522,6 +532,7 @@ class App:
             self._status("ไม่เจอตารางช่องของ — เปิดหน้าต่าง Ritual / กระเป๋า / stash แล้วกดใหม่" if not grids
                          else "จำของในช่องไม่ได้เลย — เลื่อนเมาส์ออกจากไอเทมแล้วกดใหม่ หรือใช้ Ctrl+C")
             return
+        self._popup = None  # อาจกด Ctrl+C ระหว่างรอผลสแกน
         self._icon_rows = rows
         self._last_rows = None
         self._showing = True
@@ -552,8 +563,9 @@ class App:
                                  unit=c.currency, color="#ececec"))
         self.overlay.render(items)
         hint = " · + = อาจแพงกว่านี้ กด Ctrl+C ดูตัวจริง" if unsure else ""
-        self._status(f"จำได้ {len(self._icon_rows)} ชิ้น (ราคาต่อชิ้น, {c.currency}){hint} — {c.icon_key} ซ่อน · "
+        self._status(f"จำได้ {len(self._icon_rows)} ชิ้น (ราคาต่อชิ้น, {c.currency}){hint} — {c.icon_key} ซ่อน{self._hide_hint()} · "
                      f"{c.currency_key} หน่วยเงิน")
+        self._hide_after(c.auto_hide)
 
     def _render_rows(self) -> None:
         items = self._rows_to_items(self._last_rows, None, self.config.currency)
@@ -565,8 +577,9 @@ class App:
             self.overlay.draw_rumour_panel([r for r, _ in rumours], right + 40, top)
         priced = sum(1 for r in self._last_rows if r.matched and r.result.entry.has_market_data)
         extra = f" · ข่าวลือ {len(rumours)}" if rumours else ""
-        self._status(f"เจอ {priced} ราคา ({self.config.currency}){extra} — {self.config.toggle_key} ซ่อน · "
+        self._status(f"เจอ {priced} ราคา ({self.config.currency}){extra} — {self.config.toggle_key} ซ่อน{self._hide_hint()} · "
                      f"{self.config.currency_key} หน่วยเงิน")
+        self._hide_after(self.config.auto_hide)
 
     def _find_rumours(self, rows):
         """หาข่าวลือ Expedition จากบรรทัด OCR. คืน list ของ (Rumour, OcrLine) ไม่ซ้ำชื่อ.

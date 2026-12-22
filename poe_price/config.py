@@ -13,6 +13,7 @@ from dataclasses import asdict, dataclass
 from .leagues import DEFAULT_LEAGUE
 
 APP_NAME = "PoePriceHelper"
+AUTO_HIDE_CHOICES = (0, 10, 20, 30, 60)  # วินาที; 0 = ไม่หายเอง
 
 
 def data_dir() -> str:
@@ -40,6 +41,7 @@ class AppConfig:
     toggle_key: str = "F9"
     currency_key: str = "F6"
     icon_key: str = "F7"                # จำรูปไอคอนในตาราง (Ritual / กระเป๋า / stash)
+    auto_hide: int = 30                 # ราคาจาก F9/F7 หายเองกี่วินาที (0 = ค้างจนกดปุ่มซ้ำ)
     # โหมด Ctrl+C: ผู้เล่นกด Ctrl+C บนไอเทมเอง -> ขึ้นราคาข้างเมาส์ (อ่าน clipboard อย่างเดียว)
     clipboard_mode: bool = True
     # ถามราคาเทรดจริงจาก pathofexile.com (ยูนีค, โหมด Ctrl+C) — ต่อเน็ตเพิ่มอีกที่ จึงปิดไว้ก่อน
@@ -74,6 +76,7 @@ class AppConfig:
             toggle_key=data.get("toggle_key", "F9"),
             currency_key=data.get("currency_key", "F6"),
             icon_key=data.get("icon_key", "F7"),
+            auto_hide=max(0, int(data.get("auto_hide", 30))),
             clipboard_mode=bool(data.get("clipboard_mode", True)),
             trade_enabled=bool(data.get("trade_enabled", False)),
         )
