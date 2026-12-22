@@ -51,6 +51,24 @@ class RelaunchTests(unittest.TestCase):
         self.assertFalse(app._settings_requested(event))
 
 
+class ReservedHotkeyTests(unittest.TestCase):
+    def ready_text(self, failed):
+        a = app.App.__new__(app.App)
+        a.config = AppConfig()
+        a.repo = mock.Mock(league="Test", item_count=1189)
+        a._hotkeys = mock.Mock(failed=failed)
+        a._hotkeys.wait_ready.return_value = True
+        return a._ready_text(None)
+
+    def test_warning_survives_the_ready_message(self):
+        text = self.ready_text({app._HK_SETTINGS})
+        self.assertIn("ถูกโปรแกรมอื่นใช้อยู่: F8", text)
+        self.assertIn("พร้อม!", text)
+
+    def test_no_warning_when_all_keys_work(self):
+        self.assertNotIn("ถูกโปรแกรมอื่นใช้อยู่", self.ready_text(set()))
+
+
 class SettingsExeTests(unittest.TestCase):
     def test_only_the_settings_copy_opens_settings(self):
         folder = r"D:\Settings\PoE Price Check"

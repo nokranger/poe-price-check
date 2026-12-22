@@ -126,7 +126,9 @@ class App:
             text = f"ดึงราคาลีก {league} ไม่ได้ (เช็คเน็ต/ชื่อลีก) — กด {c.settings_key} → 'ดึงราคาใหม่ตอนนี้'"
         if switched_from:
             text = f"ลีก {switched_from} จบแล้ว → เปลี่ยนเป็น {league} ให้อัตโนมัติ · {text}"
-        return text
+        # ต้องพ่วงคำเตือนปุ่มไว้ด้วย ไม่งั้น "พร้อม!" ทับคำเตือนหายไปก่อนผู้ใช้ทันเห็น
+        warning = self._hotkey_warning()
+        return f"⚠ {warning} · {text}" if warning else text
 
     def _start_hotkeys(self) -> None:
         """สร้าง+เริ่ม HotkeyListener จากปุ่มใน config (เรียกซ้ำได้ตอนเปลี่ยนปุ่ม)."""
@@ -151,17 +153,24 @@ class App:
         self.overlay.root.after(900, self._warn_failed_hotkeys)
 
     def _warn_failed_hotkeys(self) -> None:
+        warning = self._hotkey_warning()
+        if warning:
+            self._status(f"⚠ {warning}")
+
+    def _hotkey_warning(self) -> str:
+        """ข้อความบอกปุ่มที่จองไม่ได้ ("" = จองได้ครบ)."""
         hk = self._hotkeys
         if hk is None or not hk.wait_ready(0):
-            return
+            return ""
         names = {
             _HK_TOGGLE: self.config.toggle_key, _HK_CURRENCY: self.config.currency_key,
             _HK_ICONS: self.config.icon_key, _HK_SETTINGS: self.config.settings_key, _HK_QUIT: "Ctrl+Alt+Q",
         }
         bad = [names.get(i, str(i)) for i in sorted(hk.failed)]
-        if bad:
-            self._status("ปุ่มลัดถูกโปรแกรมอื่นใช้อยู่: " + ", ".join(bad)
-                         + " — เปิดไฟล์ Settings ในโฟลเดอร์โปรแกรม แล้วเปลี่ยนปุ่ม")
+        if not bad:
+            return ""
+        return ("ปุ่มลัดถูกโปรแกรมอื่นใช้อยู่: " + ", ".join(bad)
+                + " — เปิดไฟล์ Settings ในโฟลเดอร์โปรแกรม แล้วเปลี่ยนปุ่ม")
 
     def stop(self) -> None:
         self._running = False
