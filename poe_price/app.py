@@ -359,6 +359,7 @@ class App:
         """เช็คเลขลำดับ clipboard ทุก 150ms (ถูกมาก ไม่ต้องเปิด clipboard). เปลี่ยน = ผู้เล่นก๊อปอะไรมา."""
         try:
             if self.config.clipboard_mode:
+                from .capture import game_in_foreground
                 from .clipboard import clipboard_sequence
 
                 seq = clipboard_sequence()
@@ -366,7 +367,8 @@ class App:
                     self._clip_seq = seq      # ของที่ค้างใน clipboard ก่อนเปิดโหมด ไม่ต้องตีราคา
                 elif seq != self._clip_seq:
                     self._clip_seq = seq
-                    self._on_clipboard()
+                    if game_in_foreground():  # ของที่ก๊อปจากโปรแกรมอื่น ไม่เปิดดูเลย
+                        self._on_clipboard()
             else:
                 self._clip_seq = None
         except Exception as exc:  # พังแล้วต้องไม่หยุดวน
