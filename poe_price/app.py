@@ -2,8 +2,9 @@
 
 ผูกทุกชิ้นเข้าด้วยกัน:
   - PriceRepository  : ดึง/รีเฟรชราคาเบื้องหลัง
-  - HotkeyListener   : F5 toggle แสดง/ซ่อนราคา, F4 ล็อกพื้นที่, F6 สลับหน่วยเงิน, Ctrl+Alt+Q ออก
+  - HotkeyListener   : F9 แสดง/ซ่อนราคา, F7 จำรูปในตาราง, F6 สลับหน่วยเงิน, F8 ตั้งค่า, Ctrl+Alt+Q ออก
   - one-shot scan    : กด F5 = จับภาพ -> OCR -> จับคู่ราคา "ครั้งเดียว" แล้วค้างไว้ (ไม่วน = ไม่กะพริบ)
+  - จำรูป (icon_scan)  : กด F7 = จับภาพ -> จำไอคอนในช่อง Ritual/กระเป๋า/stash -> ราคาในแต่ละช่อง
   - Overlay (Tk)     : วาดราคาข้างขวาของแต่ละชิ้น
 
 threading: Tk อยู่ main thread เท่านั้น. hotkey/worker thread สื่อสารกลับ Tk
@@ -29,6 +30,7 @@ _HK_TOGGLE = 1
 _HK_QUIT = 3
 _HK_CURRENCY = 4
 _HK_SETTINGS = 5
+_HK_ICONS = 6
 _VK_Q = 0x51
 _VK_F8 = 0x77  # เปิดหน้า Settings (ปุ่มตายตัว)
 
@@ -54,6 +56,8 @@ class App:
         self._showing = False       # กำลังโชว์ราคาค้างอยู่ไหม (one-shot toggle)
         self._busy = False          # กำลังสแกนอยู่ (กันกดซ้อน)
         self._last_rows = None       # ผลสแกนล่าสุด (re-render ตอนสลับหน่วยเงินโดยไม่ต้องสแกนใหม่)
+        self._icon_rows = None       # ผลจำรูปล่าสุดที่โชว์อยู่ (None = ไม่ได้โชว์)
+        self._icon_store = None      # IconStore (สร้างตอนกดปุ่มจำรูปครั้งแรก)
         self._leagues: list[str] | None = None  # รายชื่อลีกจาก poe.ninja (None = ยังดึงไม่ได้ -> ใช้ fallback)
         # โหมด Ctrl+C: เลขลำดับ clipboard ล่าสุด (None = ยังไม่เริ่ม -> ไม่ตีราคาของที่ค้างอยู่ก่อนเปิด)
         self._clip_seq: int | None = None
@@ -133,6 +137,8 @@ class App:
                          lambda: self.queue.put(("toggle", None))),
             _HK_CURRENCY: (0, key_name_to_vk(c.currency_key, 0x75),
                            lambda: self.queue.put(("currency", None))),
+            _HK_ICONS: (0, key_name_to_vk(c.icon_key, 0x76),
+                        lambda: self.queue.put(("icons", None))),
         })
         self._hotkeys.start()
         # ถ้าจองปุ่มไหนไม่ได้ (โปรแกรมอื่นจองไว้) เตือนผู้ใช้ แทนที่จะเงียบแล้วปุ่มตาย
@@ -144,7 +150,7 @@ class App:
             return
         names = {
             _HK_TOGGLE: self.config.toggle_key, _HK_CURRENCY: self.config.currency_key,
-            _HK_SETTINGS: "F8", _HK_QUIT: "Ctrl+Alt+Q",
+            _HK_ICONS: self.config.icon_key, _HK_SETTINGS: "F8", _HK_QUIT: "Ctrl+Alt+Q",
         }
         bad = [names.get(i, str(i)) for i in sorted(hk.failed)]
         if bad:
@@ -169,6 +175,11 @@ class App:
                 action, payload = self.queue.get_nowait()
                 if action == "toggle":
                     self._toggle()
+                elif action == "icons":
+                    self._toggle_icons()
+                elif action == "show_icons":
+                    self._busy = False
+                    self._show_icons(*payload)
                 elif action == "currency":
                     self._cycle_currency()
                 elif action == "settings":
@@ -180,6 +191,7 @@ class App:
                     # ผลสแกนกลับมาแล้ว — วาดค้างไว้ (one-shot ไม่วน = ไม่กะพริบเลย)
                     self._busy = False
                     self._popup = None
+                    self._icon_rows = None
                     self._last_rows = payload
                     self._render_rows()
                     self._showing = True
@@ -210,6 +222,7 @@ class App:
             self.overlay.clear()
             self._showing = False
             self._popup = None
+            self._icon_rows = None
             self._status(f"ซ่อนแล้ว ({self.config.currency}) — {self.config.toggle_key} แสดงราคา")
             return
         if self._busy:
@@ -218,12 +231,33 @@ class App:
         self._status("กำลังอ่าน…")
         threading.Thread(target=self._scan_once, daemon=True).start()
 
+    def _toggle_icons(self) -> None:
+        """ปุ่มจำรูป: โชว์ผลจำรูปอยู่ -> ซ่อน. ไม่งั้นจำรูปใหม่หนึ่งครั้ง."""
+        if self._busy:
+            return
+        showing_icons = self._icon_rows is not None
+        # ล้างป้ายเดิมก่อนเสมอ ไม่งั้นป้ายของเราเองจะติดไปในภาพที่จับ
+        self.overlay.clear()
+        self._showing = False
+        self._popup = None
+        self._icon_rows = None
+        if showing_icons:
+            self._status(f"ซ่อนแล้ว ({self.config.currency}) — {self.config.icon_key} จำรูปใหม่")
+            return
+        self._busy = True
+        self._status("กำลังจำรูป…")
+        # รอให้จอวาดใหม่โดยไม่มีป้ายเดิมก่อนค่อยจับภาพ
+        self.overlay.root.after(80, lambda: threading.Thread(
+            target=self._icon_scan_once, daemon=True).start())
+
     def _cycle_currency(self) -> None:
         cur = self.config.currency if self.config.currency in _CURRENCIES else "divine"
         self.config.currency = _CURRENCIES[(_CURRENCIES.index(cur) + 1) % len(_CURRENCIES)]
         self.config.save()
         if self._popup is not None:
             self._render_popup()
+        elif self._icon_rows is not None:
+            self._render_icons()
         elif self._showing and self._last_rows is not None:
             self._render_rows()  # วาดใหม่จากผลเดิม ไม่ต้องสแกนใหม่
         self._status(f"หน่วยเงิน: {self.config.currency} — {self.config.currency_key} สลับ")
@@ -242,11 +276,13 @@ class App:
         league_changed = new["league"] != c.league
         keys_changed = (
             new["toggle_key"] != c.toggle_key or new["currency_key"] != c.currency_key
+            or new["icon_key"] != c.icon_key
         )
         c.league = new["league"]
         c.currency = new["currency"]
         c.toggle_key = new["toggle_key"]
         c.currency_key = new["currency_key"]
+        c.icon_key = new["icon_key"]
         c.window_alpha = new["window_alpha"]
         c.clipboard_mode = new["clipboard_mode"]
         c.trade_enabled = new["trade_enabled"]
@@ -260,6 +296,8 @@ class App:
             self._refresh_now()
         elif self._popup is not None:
             self._render_popup()
+        elif self._icon_rows is not None:
+            self._render_icons()
         elif self._showing and self._last_rows is not None:
             self._render_rows()  # อัปเดตหน่วยเงินที่อาจเปลี่ยน
         else:
@@ -360,6 +398,7 @@ class App:
         self.overlay.render(items)
         self._showing = True
         self._last_rows = None
+        self._icon_rows = None
         self._status(f"Ctrl+C: {q.title} — {self.config.toggle_key} ซ่อน")
         # ป้ายไม่ควรค้างบังจอตอนเล่น — ซ่อนเองถ้าไม่มีอะไรใหม่ 15 วินาที
         if self._popup_hide is not None:
@@ -412,6 +451,46 @@ class App:
             self._busy = False
             self.queue.put(("status", f"สแกนพลาด: {exc}"))
 
+    def _icon_scan_once(self) -> None:
+        """จำรูปทั้งจอครั้งเดียว. ครั้งแรกสุดต้องโหลดรูปไอคอนก่อน (~12 MB, เก็บไว้ในเครื่อง)."""
+        try:
+            import os
+
+            from .capture import capture_screen, foreground_window_rect
+            from .config import data_dir
+            from .icon_scan import icon_index, scan_icons
+            from .icons import IconStore
+
+            index = icon_index(self.repo.snapshot)
+            if not index:
+                raise RuntimeError("ยังไม่มีราคา — รอดึงราคาให้เสร็จก่อน")
+            if self._icon_store is None:
+                self._icon_store = IconStore(os.path.join(data_dir(), "icons"))
+            library = self._icon_store.load(index, lambda done, total: self.queue.put(
+                ("status", f"กำลังโหลดรูปไอคอน {done}/{total} (โหลดครั้งแรกครั้งเดียว)…")))
+            if len(library) == 0:
+                raise RuntimeError("โหลดรูปไอคอนไม่ได้ — เช็คเน็ต แล้วกดใหม่")
+            grids, rows = scan_icons(capture_screen(), library, index, foreground_window_rect())
+            self._dump_icons(grids, rows)
+            self.queue.put(("show_icons", (grids, rows)))
+        except Exception as exc:
+            print(f"[icons] {exc!r}")
+            self._busy = False
+            self.queue.put(("status", f"จำรูปไม่ได้: {exc}"))
+
+    def _dump_icons(self, grids: int, rows) -> None:
+        """เขียนผลจำรูปล่าสุดลง last_icons.txt (เขียนทับ) — ไว้ดูว่าช่องไหนจำเป็นอะไร."""
+        try:
+            import os
+
+            from .config import data_dir
+
+            lines = [f"({r.x:.0f},{r.y:.0f})  {r.score:.3f}  {' / '.join(r.names)}" for r in rows]
+            with open(os.path.join(data_dir(), "last_icons.txt"), "w", encoding="utf-8") as f:
+                f.write(f"เจอ {grids} ตาราง จำได้ {len(rows)} ชิ้น:\n\n" + "\n".join(lines) + "\n")
+        except OSError:
+            pass
+
     def _dump_debug(self, rows) -> None:
         """เขียนผลสแกนล่าสุดลง last_scan.txt (เขียนทับทุกครั้ง) — ไว้ดูว่า OCR อ่านอะไร
         และ match อะไร เวลาราคาบางตัวไม่ขึ้น. อยู่ที่ %LOCALAPPDATA%\\PoePriceHelper\\last_scan.txt"""
@@ -437,6 +516,38 @@ class App:
             pass
 
     # ---- rendering (Tk thread) ---------------------------------------------
+
+    def _show_icons(self, grids: int, rows) -> None:
+        if not rows:
+            self._status("ไม่เจอตารางช่องของ — เปิดหน้าต่าง Ritual / กระเป๋า / stash แล้วกดใหม่" if not grids
+                         else "จำของในช่องไม่ได้เลย — เลื่อนเมาส์ออกจากไอเทมแล้วกดใหม่ หรือใช้ Ctrl+C")
+            return
+        self._icon_rows = rows
+        self._last_rows = None
+        self._showing = True
+        self._render_icons()
+
+    def _render_icons(self) -> None:
+        """ราคาต่อชิ้น มุมล่างซ้ายของแต่ละช่อง. ลงท้าย + = รูปนี้เป็นได้หลายอย่าง ราคาอย่างน้อยเท่านี้."""
+        from .icon_scan import fmt_compact
+
+        items = []
+        unsure = False
+        for r in self._icon_rows:
+            price = r.price(self.config.currency)
+            x, y = r.x + 4, r.y + r.h - 10
+            if price is None:
+                items.append(OverlayItem(x, y, "?", color="#9aa0a6", compact=True))
+                continue
+            value, sure = price
+            unsure = unsure or not sure
+            items.append(OverlayItem(x, y, fmt_compact(value) + ("" if sure else "+"), compact=True,
+                                     color="#ffd56b" if sure else "#ffb074"))
+        self.overlay.render(items)
+        c = self.config
+        hint = " · + = อาจแพงกว่านี้ กด Ctrl+C ดูตัวจริง" if unsure else ""
+        self._status(f"จำได้ {len(items)} ชิ้น (ราคาต่อชิ้น, {c.currency}){hint} — {c.icon_key} ซ่อน · "
+                     f"{c.currency_key} หน่วยเงิน")
 
     def _render_rows(self) -> None:
         items = self._rows_to_items(self._last_rows, None, self.config.currency)

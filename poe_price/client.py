@@ -135,11 +135,13 @@ def parse_response(raw: str) -> dict[str, PriceEntry]:
 
     # id -> ชื่อแสดงผล
     name_map: dict[str, str] = {}
+    icons: dict[str, str | None] = {}
     for item in obj.get("items") or []:
         item_id = item.get("id")
         name = item.get("name")
         if item_id is not None and name is not None:
             name_map[item_id] = name
+            icons[item_id] = item.get("image")
 
     to_entry = _entry_converter(obj.get("core") or {})
     for line in obj.get("lines") or []:
@@ -149,7 +151,7 @@ def parse_response(raw: str) -> dict[str, PriceEntry]:
         key = normalize(name_map[line_id])
         if not key:
             continue
-        result[key] = to_entry(line.get("primaryValue"))
+        result[key] = to_entry(line.get("primaryValue"), icons[line_id])
 
     return result
 
@@ -166,7 +168,7 @@ def parse_item_response(raw: str) -> dict[str, PriceEntry]:
         raise ValueError("item overview ไม่ใช่ JSON object")
     to_entry = _entry_converter(obj.get("core") or {})
 
-    best: dict[str, tuple[tuple, object]] = {}
+    best: dict[str, tuple[tuple, object, str | None]] = {}
     for line in obj.get("lines") or []:
         if not isinstance(line, dict):
             continue
@@ -186,9 +188,9 @@ def parse_item_response(raw: str) -> dict[str, PriceEntry]:
             keys.append(variant_key(key, base))
         for k in keys:
             if k not in best or rank > best[k][0]:
-                best[k] = (rank, value)
+                best[k] = (rank, value, line.get("icon"))
 
-    return {key: to_entry(value) for key, (_, value) in best.items()}
+    return {key: to_entry(value, icon) for key, (_, value, icon) in best.items()}
 
 
 # ตัวคั่นของ key ราคาแยกตามฐาน ("ชื่อ|ฐาน"). normalize() ลบ "|" ทิ้งเสมอ จึงไม่มีทาง
@@ -214,14 +216,15 @@ def _entry_converter(core: dict):
     exalted_per_primary = 1.0 if primary == "exalted" else float(rates.get("exalted") or 1.0)
     chaos_per_primary = 1.0 if primary == "chaos" else float(rates.get("chaos") or 0.0)
 
-    def to_entry(primary_value) -> PriceEntry:
+    def to_entry(primary_value, icon: str | None = None) -> PriceEntry:
         if primary_value is None:
-            return PriceEntry(0.0, 0.0, has_market_data=False)
+            return PriceEntry(0.0, 0.0, has_market_data=False, icon=icon)
         primary_value = float(primary_value)
         return PriceEntry(
             primary_value * divine_per_primary,
             round(primary_value * exalted_per_primary, 1),
             round(primary_value * chaos_per_primary, 1),
+            icon=icon,
         )
 
     return to_entry

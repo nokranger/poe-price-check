@@ -24,6 +24,7 @@ class PriceEntry:
     exalted_value: float
     chaos_value: float = 0.0
     has_market_data: bool = True
+    icon: str | None = None  # ลิงก์รูปไอคอน (ใช้กับโหมดจำรูป) — แค่เก็บลิงก์ ไม่ได้โหลด
 
 
 @dataclass(frozen=True, slots=True)

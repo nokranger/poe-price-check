@@ -37,6 +37,7 @@ _BG_PAD_X = 5
 _BG_PAD_Y = 2
 
 _FONT = ("Segoe UI", 12, "bold")
+_COMPACT_FONT = ("Segoe UI", 9, "bold")
 _ICON_TARGET = 22  # px ความสูงไอคอนที่ต้องการ (รูปต้นฉบับ 64px -> subsample)
 
 # ---- panel ข่าวลือ Expedition (ตาราง Rumour | Map | Mods | Rating) ----
@@ -105,6 +106,7 @@ class OverlayItem:
     unit: str | None = None
     color: str = "#ffd56b"  # เหลืองทองอ่านง่าย
     label: str | None = None  # ข้อความนำหน้าไอคอน (ป้ายโหมด Ctrl+C เช่น "Mageblood")
+    compact: bool = False     # ตัวเล็ก ให้พอดีช่องในตาราง (โหมดจำรูป)
 
 
 class Overlay:
@@ -176,6 +178,8 @@ class Overlay:
     def _draw_item(self, index: int, it: OverlayItem) -> None:
         tag = f"it{index}"
         icon = self._icons.get(it.unit) if it.unit else None
+        font = _COMPACT_FONT if it.compact else _FONT
+        pad_x, pad_y = (2, 0) if it.compact else (_BG_PAD_X, _BG_PAD_Y)
         x = it.x
         if it.label:
             self.canvas.create_text(x + 1, it.y + 1, text=it.label, anchor="w",
@@ -194,16 +198,16 @@ class Overlay:
 
         # เงาดำให้ตัวเลขอ่านชัด + ตัวเลขจริง
         self.canvas.create_text(text_x + 1, it.y + 1, text=label, anchor="w",
-                                fill="#000000", font=_FONT, tags=tag)
+                                fill="#000000", font=font, tags=tag)
         self.canvas.create_text(text_x, it.y, text=label, anchor="w",
-                                fill=it.color, font=_FONT, tags=tag)
+                                fill=it.color, font=font, tags=tag)
 
         # แถบพื้นหลังบาง ๆ ครอบไอคอน+ตัวเลข แล้วดันไปอยู่ข้างหลัง
         bbox = self.canvas.bbox(tag)
         if bbox:
             x0, y0, x1, y1 = bbox
             bg = self.canvas.create_rectangle(
-                x0 - _BG_PAD_X, y0 - _BG_PAD_Y, x1 + _BG_PAD_X, y1 + _BG_PAD_Y,
+                x0 - pad_x, y0 - pad_y, x1 + pad_x, y1 + pad_y,
                 fill=_BG_FILL, outline="", tags=f"{tag}bg",
             )
             self.canvas.tag_lower(bg, tag)

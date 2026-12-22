@@ -39,6 +39,7 @@ class AppConfig:
     # default เลี่ยง F5 (มักชนปุ่มในเกม) ใช้ F9/F6
     toggle_key: str = "F9"
     currency_key: str = "F6"
+    icon_key: str = "F7"                # จำรูปไอคอนในตาราง (Ritual / กระเป๋า / stash)
     # โหมด Ctrl+C: ผู้เล่นกด Ctrl+C บนไอเทมเอง -> ขึ้นราคาข้างเมาส์ (อ่าน clipboard อย่างเดียว)
     clipboard_mode: bool = True
     # ถามราคาเทรดจริงจาก pathofexile.com (ยูนีค, โหมด Ctrl+C) — ต่อเน็ตเพิ่มอีกที่ จึงปิดไว้ก่อน
@@ -72,7 +73,12 @@ class AppConfig:
             window_alpha=int(data.get("window_alpha", 190)),
             toggle_key=data.get("toggle_key", "F9"),
             currency_key=data.get("currency_key", "F6"),
+            icon_key=data.get("icon_key", "F7"),
             clipboard_mode=bool(data.get("clipboard_mode", True)),
             trade_enabled=bool(data.get("trade_enabled", False)),
         )
+        # ผู้ใช้เดิมอาจตั้ง F7 เป็นปุ่มอื่นไว้ก่อนมีโหมดจำรูป -> ย้ายปุ่มจำรูปไปปุ่มที่ว่าง
+        used = (cfg.toggle_key, cfg.currency_key)
+        if cfg.icon_key in used:
+            cfg.icon_key = next(k for k in ("F7", "F10", "F11") if k not in used)
         return cfg

@@ -60,6 +60,9 @@ _user32.GetDC.restype = wintypes.HDC
 _user32.GetDC.argtypes = [wintypes.HWND]
 _user32.ReleaseDC.argtypes = [wintypes.HWND, wintypes.HDC]
 _user32.GetSystemMetrics.argtypes = [ctypes.c_int]
+_user32.GetForegroundWindow.restype = wintypes.HWND
+_user32.GetClientRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+_user32.ClientToScreen.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.POINT)]
 
 
 def set_dpi_aware() -> None:
@@ -132,6 +135,18 @@ def capture_region(left: int, top: int, width: int, height: int) -> Capture:
         _gdi32.DeleteObject(bitmap)
         _gdi32.DeleteDC(mem_dc)
         _user32.ReleaseDC(None, screen_dc)
+
+
+def foreground_window_rect() -> tuple[int, int, int, int] | None:
+    """พื้นที่ (left, top, width, height) ของหน้าต่างที่อยู่หน้าสุด ไม่รวมกรอบ/แถบชื่อ.
+    ถามแค่ "ตำแหน่ง" จาก Windows — ไม่ได้เปิดหรืออ่านโปรเซสเกม."""
+    hwnd = _user32.GetForegroundWindow()
+    rect, origin = wintypes.RECT(), wintypes.POINT(0, 0)
+    if (not hwnd or not _user32.GetClientRect(hwnd, ctypes.byref(rect))
+            or not _user32.ClientToScreen(hwnd, ctypes.byref(origin))
+            or rect.right <= 0 or rect.bottom <= 0):
+        return None
+    return origin.x, origin.y, rect.right, rect.bottom
 
 
 def capture_screen() -> Capture:
