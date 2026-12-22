@@ -9,7 +9,7 @@ from poe_price.capture import Capture
 from poe_price.client import parse_item_response, parse_response
 from poe_price.config import AppConfig
 from poe_price.icon_match import CELL, COARSE, Grid, IconLibrary, IconTemplate, find_grids, match_grid, shrink
-from poe_price.icon_scan import IconRow, crop, fmt_compact, icon_index, scan_icons
+from poe_price.icon_scan import IconRow, crop, fmt_compact, icon_index, pick_grids, scan_icons
 from poe_price.icons import IconStore, allowed, cell_shape, download
 from poe_price.models import PriceEntry, PriceSnapshot
 
@@ -128,6 +128,19 @@ class TestMatchGrid(unittest.TestCase):
         hits = match_grid(s.pixels, s.w, s.h, Grid(20, 30, 12, 6), self.library)
         self.assertEqual([h.icons for h in hits], [(icon.key,)])
 
+    def test_reserved_item_with_gold_frame_and_badge(self):
+        """ของที่จองไว้ใน Ritual: กรอบทองรอบช่อง + ตราวงกลมมุมขวาล่าง."""
+        icon = self.icons[5]
+        s = Screen(440, 260)
+        s.grid(20, 30, 12, 6, [(icon, 4, 2)])
+        x, y = 20 + 4 * CELL, 30 + 2 * CELL
+        gold = (40, 130, 180)
+        for rect in ((x + 1, y + 1, 30, 2), (x + 1, y + 29, 30, 2), (x + 1, y + 1, 2, 30), (x + 29, y + 1, 2, 30),
+                     (x + 20, y + 20, 11, 11)):
+            s.rect(*rect, gold)
+        hits = match_grid(s.pixels, s.w, s.h, Grid(20, 30, 12, 6), self.library)
+        self.assertEqual([h.icons for h in hits], [(icon.key,)])
+
     def test_near_identical_icons_are_reported_together(self):
         base = self.icons[0]
         twin = IconTemplate("twin", 1, 1, base.pixels)
@@ -240,6 +253,14 @@ class TestScanIcons(unittest.TestCase):
         s.rect(2, 1, 2, 2, (1, 2, 3))
         c = crop(Capture(s.pixels, 6, 4), 2, 1, 2, 2)
         self.assertEqual(c.pixels, bytes((1, 2, 3, 255)) * 4)
+
+    def test_pick_grids_keeps_best_fitting_cell_size(self):
+        ritual = (Grid(10, 10, 12, 9, 32.0, 32.0), None, 1.0)
+        ritual_wrong_scale = (Grid(10, 10, 12, 9, 31.5, 31.6), None, 0.975)
+        bag_partial = (Grid(500, 10, 7, 5, 32.4, 32.4), None, 1.0)
+        bag = (Grid(488, 10, 12, 5, 32.0, 32.0), None, 0.975)
+        picked = pick_grids([ritual, bag_partial, ritual_wrong_scale, bag])
+        self.assertEqual({id(p) for p in picked}, {id(ritual), id(bag)})
 
     def test_blank_screen_has_no_grid(self):
         s = Screen(640, 360)

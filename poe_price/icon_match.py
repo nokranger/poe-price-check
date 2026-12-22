@@ -21,6 +21,8 @@ FINE = 16               # พิกเซลต่อช่อง ของช�
 
 # ขนาดช่องต่อความสูงหน้าต่างเกม (1080p = 52.67px) — UI ของ PoE ยืดตามความสูงจออย่างเดียว
 CELL_PER_HEIGHT = 52.67 / 1080
+# โหมดจอย (controller UI) วาดกระเป๋าใหญ่กว่าตาราง Ritual ที่เปิดคู่กันเล็กน้อย -> ต้องลองทั้งสองขนาด
+CELL_SCALES = (1.0, 54.0 / 52.67)
 
 MIN_SCORE = 0.84        # ภาพจริง: ของที่ถูกได้ 0.89-0.99, ของที่ไม่มีในฐานราคาได้ไม่เกิน 0.80
 CLEAR_SCORE = 0.80      # ต่ำกว่า MIN_SCORE ได้ถึงเท่านี้ ถ้าทิ้งห่างตัวรองชัดเจน (CLEAR_GAP)
@@ -115,7 +117,8 @@ def _template(pixels: bytes, w: int, h: int, cell: int, bg, digits: int = 9) -> 
     # ของที่ซ้อนได้ (ช่องเดียว) มีเลขจำนวนทับมุมซ้ายบน หรือขวาล่าง -> ไม่เอามาเทียบ
     stackable = w == h == 1
     tl_w, tl_h = cell * digits // 32, cell * 11 // 32
-    br_x, br_y = cell - cell * 17 // 32, cell - tl_h
+    # ขวาล่าง: เลข level / ตรา "จองไว้" ของ Ritual
+    br_x, br_y = cell - cell * 17 // 32, cell - cell * 14 // 32
     values: list[float] = []
     weights: list[float] = []
     b0, g0, r0 = bg
@@ -347,13 +350,20 @@ def _refine(grid: Grid, green: bytes, width: int, height: int) -> Grid:
 
 def _background(pixels: bytes, width: int, x: int, y: int) -> tuple[int, int, int] | None:
     """สีพื้นหลังของช่อง ถ้าช่องนั้นมีของ (พื้นน้ำเงิน/เขียว/แดง); None = ช่องว่าง.
-    วัดจากขอบในของช่อง ซึ่งไอคอนมักไม่บัง."""
+    วัดจากขอบในของช่อง ซึ่งไอคอนมักไม่บัง. สีพื้นหลังจริงมีช่องสีเด่นช่องเดียว —
+    กรอบทองของชิ้นที่จองไว้ใน Ritual (แดง+เขียว) จึงไม่ถูกนับเป็นพื้นหลัง."""
     ring = []
-    for k in range(3, CELL - 2, 3):
-        for px, py in ((k, 3), (k, CELL - 4), (3, k), (CELL - 4, k)):
-            i = ((y + py) * width + x + px) * 4
-            ring.append((pixels[i], pixels[i + 1], pixels[i + 2]))
-    tinted = [c for c in ring if max(c) - sorted(c)[1] >= 14 and max(c) < 110]
+    for inset in (3, 5):
+        for k in range(inset, CELL - 2, 3):
+            for px, py in ((k, inset), (k, CELL - 1 - inset), (inset, k), (CELL - 1 - inset, k)):
+                i = ((y + py) * width + x + px) * 4
+                ring.append((pixels[i], pixels[i + 1], pixels[i + 2]))
+
+    def is_tint(c) -> bool:
+        low, mid, top = sorted(c)
+        return top - mid >= 14 and mid - low <= 12 and top < 110
+
+    tinted = [c for c in ring if is_tint(c)]
     if len(tinted) < len(ring) * 0.15:  # ไอคอนใหญ่บังพื้นหลังได้เกือบหมด
         return None
     mid = len(tinted) // 2

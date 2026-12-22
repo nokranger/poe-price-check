@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 from .capture import Capture
 from .clip_price import entry_value
-from .icon_match import CELL, CELL_PER_HEIGHT, IconLibrary, find_grids, match_grid
+from .icon_match import CELL, CELL_PER_HEIGHT, CELL_SCALES, IconLibrary, find_grids, match_grid
 from .models import PriceEntry, PriceSnapshot
 
 SAME_PRICE = 1.3  # ราคาต่างกันไม่เกินเท่านี้ ถือว่าโชว์ตัวเดียวแทนกันได้
@@ -70,6 +70,26 @@ def crop(cap: Capture, left: int, top: int, width: int, height: int) -> Capture:
         width, height)
 
 
+def pick_grids(found):
+    """ตารางเดียวกันอาจเจอทั้งสองขนาดช่อง -> เก็บอันที่ระยะช่องวัดได้พอดีกว่า (ใกล้ CELL)."""
+
+    def misfit(item) -> float:
+        grid = item[0]
+        return abs(grid.pitch_x - CELL) + abs(grid.pitch_y - CELL)
+
+    def box(item):
+        g, _, scale = item
+        return (g.x / scale, g.y / scale, (g.x + g.cols * g.pitch_x) / scale, (g.y + g.rows * g.pitch_y) / scale)
+
+    # ความกว้างครบ 12 ช่องก่อน (อันที่ขนาดผิดมักจับได้แค่บางส่วน) แล้วค่อยดูความพอดี
+    out = []
+    for item in sorted(found, key=lambda f: (-f[0].cols, misfit(f))):
+        x0, y0, x1, y1 = box(item)
+        if not any(x0 < b[2] and b[0] < x1 and y0 < b[3] and b[1] < y1 for b in map(box, out)):
+            out.append(item)
+    return out
+
+
 def scan_icons(cap: Capture, library: IconLibrary, index: dict[str, dict[str, PriceEntry]],
                window: tuple[int, int, int, int] | None = None) -> tuple[int, list[IconRow]]:
     """คืน (จำนวนตารางที่เจอ, ของที่จำได้). window = พื้นที่หน้าต่างเกม (left, top, w, h) —
@@ -88,18 +108,22 @@ def scan_icons(cap: Capture, library: IconLibrary, index: dict[str, dict[str, Pr
     for area in dict.fromkeys(areas):
         left, top, width, height = area
         game_height = window[3] if window is not None and area != full else height
-        scale = CELL / (CELL_PER_HEIGHT * game_height)
-        small = resize_capture(cap if area == full else crop(cap, *area), scale)
-        grids = find_grids(small.pixels, small.width, small.height)
-        if not grids:
+        source = cap if area == full else crop(cap, *area)
+        found = []  # (ตาราง, ภาพที่ย่อแล้ว, อัตราย่อ)
+        for factor in CELL_SCALES:
+            scale = CELL / (CELL_PER_HEIGHT * game_height * factor)
+            small = resize_capture(source, scale)
+            found += [(g, small, scale) for g in find_grids(small.pixels, small.width, small.height)]
+        if not found:
             continue
         rows = []
-        for grid in grids:
+        grids = pick_grids(found)
+        for grid, small, scale in grids:
             for hit in match_grid(small.pixels, small.width, small.height, grid, library):
-                found = {name: entry for key in hit.icons for name, entry in index.get(key, {}).items()}
-                if found:
+                prices = {name: entry for key in hit.icons for name, entry in index.get(key, {}).items()}
+                if prices:
                     rows.append(IconRow(left + hit.x / scale, top + hit.y / scale,
                                         hit.w / scale, hit.h / scale,
-                                        tuple(found), tuple(found.values()), hit.score))
+                                        tuple(prices), tuple(prices.values()), hit.score))
         return len(grids), rows
     return 0, []

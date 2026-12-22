@@ -36,14 +36,15 @@ _BG_FILL = "#000000"
 _BG_PAD_X = 5
 _BG_PAD_Y = 2
 
-_FONT = ("Segoe UI", 12, "bold")
+# Leelawadee UI มีตัวไทยในตัว — ถ้าใช้ Segoe UI ตัวไทยจะถูกแทนด้วยฟอนต์อื่นที่บี้จนอ่านไม่ออก
+_FONT = ("Leelawadee UI", 12, "bold")
 _COMPACT_FONT = ("Segoe UI", 9, "bold")
 _COMPACT_ICON = 13  # px ความสูงไอคอนในป้ายเล็ก
 _ICON_TARGET = 22  # px ความสูงไอคอนที่ต้องการ (รูปต้นฉบับ 64px -> subsample)
 
 # ---- panel ข่าวลือ Expedition (ตาราง Rumour | Map | Mods | Rating) ----
-_PANEL_FONT = ("Segoe UI", 11)
-_PANEL_HEAD_FONT = ("Segoe UI", 10, "bold")
+_PANEL_FONT = ("Leelawadee UI", 11)
+_PANEL_HEAD_FONT = ("Leelawadee UI", 10, "bold")
 _PANEL_BG = "#0a0a0a"
 _PANEL_ROW_H = 22
 _PANEL_PAD = 10

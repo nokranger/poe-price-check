@@ -619,7 +619,7 @@ class App:
         self.overlay.canvas.delete("status")
         self.overlay.canvas.create_text(
             12, 12, text=f"PoE Price Check · {text}", anchor="nw",
-            fill="#ffd56b", font=("Segoe UI", 10, "bold"), tags="status",
+            fill="#ffd56b", font=("Leelawadee UI", 10, "bold"), tags="status",
         )
 
 
