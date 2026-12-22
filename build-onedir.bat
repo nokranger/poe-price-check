@@ -13,6 +13,9 @@ py -m PyInstaller --noconfirm --onedir --windowed --name "PoE Price Check" ^
   --collect-submodules poe_price ^
   run.py
 
+REM ไฟล์ Settings = โปรแกรมเดียวกัน ต่างแค่ชื่อ (app.py ดูจากชื่อไฟล์แล้วเปิดหน้าตั้งค่าให้)
+copy /Y "dist\PoE Price Check\PoE Price Check.exe" "dist\PoE Price Check\Settings - PoE Price Check.exe" >nul
+
 echo [3/3] zip โฟลเดอร์ + สร้าง SHA256 ...
 powershell -NoProfile -Command "Compress-Archive -Path 'dist\PoE Price Check' -DestinationPath 'dist\PoE-Price-Check.zip' -Force"
 powershell -NoProfile -Command "(Get-FileHash 'dist\PoE-Price-Check.zip' -Algorithm SHA256).Hash" > "dist\PoE-Price-Check.zip.sha256.txt"

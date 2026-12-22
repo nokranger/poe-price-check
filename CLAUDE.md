@@ -21,7 +21,7 @@ py -m poe_price.scan                       # capture screen -> OCR -> prices in 
 
 Build (.exe): double-click `build.bat` (onefile) or `build-onedir.bat` (onedir + zip + SHA256 — flagged far less by antivirus). Requires Python 3.13 on Windows 10/11.
 
-Release: bump `__version__` in `poe_price/__init__.py`, update `.github/whats-new.md` (this version's changelog section, replacing the previous one), commit, then push a `v*` tag — `.github/workflows/release.yml` tests, builds (onedir), zips, attests provenance, and publishes the GitHub Release using `.github/release-template.md` as the body. If PyInstaller flags change, update BOTH `build-onedir.bat` and the workflow.
+Release: bump `__version__` in `poe_price/__init__.py`, update `.github/whats-new.md` (this version's changelog section, replacing the previous one), commit, then push a `v*` tag — `.github/workflows/release.yml` tests, builds (onedir), zips, attests provenance, and publishes the GitHub Release using `.github/release-template.md` as the body. The onedir package ships a second copy of the exe named `Settings - PoE Price Check.exe`; `app._is_settings_exe` goes by file name. If PyInstaller flags or that copy step change, update BOTH `build-onedir.bat` and the workflow.
 
 ## Hard build constraints
 

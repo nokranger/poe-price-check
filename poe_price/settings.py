@@ -70,7 +70,7 @@ def open_help(parent: tk.Misc) -> tk.Toplevel:
     add("F9     แสดง / ซ่อนราคา")
     add("F7     จำรูปของในช่อง (Ritual / กระเป๋า / stash)")
     add("F6     สลับหน่วยเงิน (divine / exalted / chaos)")
-    add("F8     เปิดหน้าตั้งค่า (หรือดับเบิลคลิกโปรแกรมซ้ำตอนเปิดอยู่)")
+    add("F8     เปิดหน้าตั้งค่า (หรือเปิดไฟล์ Settings ในโฟลเดอร์โปรแกรม)")
     add("Ctrl + Alt + Q     ปิดโปรแกรม")
 
     add("เคล็ดลับ", "h")

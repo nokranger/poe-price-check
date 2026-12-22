@@ -74,7 +74,7 @@ class App:
 
     # ---- lifecycle ---------------------------------------------------------
 
-    def run(self) -> None:
+    def run(self, open_settings: bool = False) -> None:
         self._start_hotkeys()
         # ดึงราคาครั้งแรกแบบ background (ไม่บล็อกหน้าจอ) + บอกสถานะจริงว่าได้/ไม่ได้
         # เดิมดึงแบบบล็อกก่อนเปิดจอ + ขึ้น "พร้อม" เสมอ ทำให้ถ้าดึงพลาดผู้ใช้ไม่รู้ ต้องไปกด refresh เอง
@@ -82,6 +82,8 @@ class App:
         self.overlay.root.after(50, self._poll)
         self.overlay.root.after(300, self._poll_clipboard)
         self.overlay.root.after(150, lambda: threading.Thread(target=self._initial_fetch, daemon=True).start())
+        if open_settings:
+            self.overlay.root.after(400, self._open_settings)
         self.overlay.root.mainloop()
 
     def _initial_fetch(self) -> None:
@@ -159,7 +161,7 @@ class App:
         bad = [names.get(i, str(i)) for i in sorted(hk.failed)]
         if bad:
             self._status("ปุ่มลัดถูกโปรแกรมอื่นใช้อยู่: " + ", ".join(bad)
-                         + " — ดับเบิลคลิก PoE Price Check อีกครั้งเพื่อเปิดหน้าตั้งค่า แล้วเปลี่ยนปุ่ม")
+                         + " — เปิดไฟล์ Settings ในโฟลเดอร์โปรแกรม แล้วเปลี่ยนปุ่ม")
 
     def stop(self) -> None:
         self._running = False
@@ -666,6 +668,26 @@ def _acquire_single_instance():
     return handle
 
 
+def _is_running() -> bool:
+    """มีตัวที่เปิดอยู่แล้วไหม (แค่ดู ไม่จอง)."""
+    import ctypes
+
+    kernel32 = ctypes.windll.kernel32
+    kernel32.OpenMutexW.restype = ctypes.c_void_p
+    handle = kernel32.OpenMutexW(0x00100000, False, _MUTEX_NAME)  # SYNCHRONIZE
+    if handle:
+        kernel32.CloseHandle(ctypes.c_void_p(handle))
+    return bool(handle)
+
+
+def _is_settings_exe(path: str) -> bool:
+    """ในชุดแจกมี .exe สองไฟล์ที่เป็นโปรแกรมเดียวกัน ต่างแค่ชื่อ: ไฟล์ที่ชื่อขึ้นต้นด้วย
+    "Settings" = เปิดหน้าตั้งค่า (ถ้าโปรแกรมยังไม่เปิดก็เปิดให้ด้วย) — คลิกไฟล์ไหนก่อนก็ไม่ผิด."""
+    import os
+
+    return os.path.basename(path).lower().startswith("settings")
+
+
 def _create_settings_event():
     """ตัวที่เปิดอยู่สร้างสัญญาณ (named event) ไว้ให้ตัวที่เปิดซ้ำสะกิด. None = สร้างไม่ได้."""
     import ctypes
@@ -739,7 +761,8 @@ def main() -> int:
         try:
             from .config import data_dir
             log_path = os.path.join(data_dir(), "log.txt")
-            logf = open(log_path, "w", encoding="utf-8", buffering=1)
+            # มีตัวเดิมเปิดอยู่ = เราแค่มาสะกิดให้เปิดหน้าตั้งค่า -> อย่าล้าง log ของตัวเดิม
+            logf = open(log_path, "a" if _is_running() else "w", encoding="utf-8", buffering=1)
         except Exception:
             log_path = None
             logf = open(os.devnull, "w")
@@ -758,6 +781,7 @@ def main() -> int:
     parser.add_argument("--league", help="ระบุชื่อลีก (ทับค่าใน config)")
     parser.add_argument("--selftest", action="store_true",
                         help="ทดสอบ capture+OCR ครั้งเดียวแล้วออก (เช็คว่า winrt ใช้ได้ โดยเฉพาะในไฟล์ .exe)")
+    parser.add_argument("--settings", action="store_true", help="เปิดพร้อมหน้าตั้งค่า")
     args = parser.parse_args()
 
     if args.selftest:
@@ -792,7 +816,7 @@ def main() -> int:
     try:
         app = App(config)
         app._settings_event = _create_settings_event()
-        app.run()
+        app.run(open_settings=args.settings or _is_settings_exe(sys.executable))
     except Exception:
         # .exe แบบ --windowed ไม่มีหน้าต่าง cmd ให้เห็น error — ถ้าไม่เด้งบอก ผู้ใช้จะเห็นแค่
         # "กดเปิดแล้วไม่มีอะไรขึ้น" แล้วไม่มีใครรู้ว่าพังเพราะอะไร

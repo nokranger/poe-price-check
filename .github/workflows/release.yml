@@ -52,6 +52,11 @@ jobs:
           --collect-submodules poe_price
           run.py
 
+      # โปรแกรมเดียวกัน ต่างแค่ชื่อ — app.py ดูจากชื่อไฟล์แล้วเปิดหน้าตั้งค่าให้
+      - name: Add Settings shortcut exe
+        shell: pwsh
+        run: Copy-Item "dist/PoE Price Check/PoE Price Check.exe" "dist/PoE Price Check/Settings - PoE Price Check.exe"
+
       - name: Zip + SHA256
         shell: pwsh
         run: |

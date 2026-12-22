@@ -51,5 +51,13 @@ class RelaunchTests(unittest.TestCase):
         self.assertFalse(app._settings_requested(event))
 
 
+class SettingsExeTests(unittest.TestCase):
+    def test_only_the_settings_copy_opens_settings(self):
+        folder = r"D:\Settings\PoE Price Check"
+        self.assertTrue(app._is_settings_exe(folder + r"\Settings - PoE Price Check.exe"))
+        self.assertFalse(app._is_settings_exe(folder + r"\PoE Price Check.exe"))
+        self.assertFalse(app._is_settings_exe(r"C:\Python313\python.exe"))
+
+
 if __name__ == "__main__":
     unittest.main()
