@@ -109,9 +109,9 @@ class App:
         self.queue.put(("leagues", index.names))
         old = self.repo.league
         new = index.successor(old)
-        if new is None:
+        # ผู้ใช้อาจเพิ่งเลือกลีกอื่นใน Settings — ย้ายเฉพาะเมื่อยังใช้ลีกเดิมอยู่
+        if new is None or not self.repo.switch_league(old, new):
             return None
-        self.repo.league = new
         self.queue.put(("league_switched", (old, new)))
         return old
 
@@ -212,6 +212,8 @@ class App:
                         self._render_popup()
                 elif action == "league_switched":
                     old, new = payload
+                    if self._showing:
+                        self._hide_all()  # ราคาที่โชว์อยู่เป็นของลีกเก่า
                     if self.config.league == old:  # ผู้ใช้ไม่ได้เปลี่ยนลีกเองระหว่างนั้น
                         self.config.league = new
                         self.config.save()
@@ -325,6 +327,7 @@ class App:
             self._start_hotkeys()  # ลงทะเบียนปุ่มใหม่
         if league_changed:
             self.repo.league = c.league
+            self._hide_all()  # ราคาที่โชว์อยู่เป็นของลีกเก่า
             self._refresh_now()
         elif self._popup is not None:
             self._render_popup()

@@ -31,7 +31,7 @@ class PriceRepository:
         timeout: float = 30.0,
         types: tuple[str, ...] | None = None,
     ) -> None:
-        self.league = league
+        self._league = league
         self.timeout = timeout
         self.types = types if types is not None else ALL_TYPES
         self._lock = threading.Lock()
@@ -41,6 +41,30 @@ class PriceRepository:
         self._on_update: list = []
 
     # ---- อ่านสถานะ (thread-safe) -------------------------------------------
+
+    @property
+    def league(self) -> str:
+        with self._lock:
+            return self._league
+
+    @league.setter
+    def league(self, league: str) -> None:
+        """เปลี่ยนลีก = ล้างราคาของลีกเดิมทันที (ยังไม่ดึงใหม่ — เรียก fetch() ต่อเอง)."""
+        with self._lock:
+            self._set_league(league)
+
+    def switch_league(self, old: str, new: str) -> bool:
+        """ย้ายจาก old ไป new เฉพาะเมื่อยังใช้ old อยู่. คืน False = มีคนเปลี่ยนไปแล้ว ไม่ทับให้."""
+        with self._lock:
+            if self._league != old:
+                return False
+            self._set_league(new)
+            return True
+
+    def _set_league(self, league: str) -> None:
+        if league != self._league:
+            self._league = league
+            self._snapshot = _EMPTY
 
     @property
     def snapshot(self) -> PriceSnapshot:
@@ -71,9 +95,33 @@ class PriceRepository:
 
     def fetch(self) -> PriceSnapshot:
         """ดึงทุก type พร้อมกัน, merge, แล้ว publish snapshot ใหม่. คืน snapshot นั้น.
-        type ไหน fail จะถูกข้าม (log) ไม่ทำให้ทั้งก้อนพัง."""
+        type ไหน fail จะถูกข้าม (log) ไม่ทำให้ทั้งก้อนพัง.
+        ลีกเปลี่ยนระหว่างดึง = ทิ้งผล แล้วดึงของลีกใหม่แทน."""
+        while True:
+            league = self.league
+            snapshot = self._fetch_league(league)
+            with self._lock:
+                if league != self._league:
+                    continue
+                # ถ้าดึงรอบนี้ไม่ได้อะไรเลย (น่าจะเน็ตหลุดชั่วคราว) แต่เคยมีราคาแล้ว -> คงราคาเดิมไว้
+                # ไม่งั้น auto-refresh ที่พลาดจะทำให้ราคาหายหมดจนกว่าจะถึงรอบถัดไป
+                if not snapshot.prices and self._snapshot.prices:
+                    print("[PriceRepository] refresh ได้ 0 รายการ (เน็ตหลุด?) — คงราคาเดิมไว้")
+                    return self._snapshot
+                self._snapshot = snapshot
+                self._generation += 1
+            break
+
+        for callback in list(self._on_update):
+            try:
+                callback(snapshot)
+            except Exception as exc:  # callback พังไม่ควรทำให้ refresh พัง
+                print(f"[PriceRepository] on_update callback failed: {exc}")
+        return snapshot
+
+    def _fetch_league(self, league: str) -> PriceSnapshot:
         with ThreadPoolExecutor(max_workers=max(1, len(self.types))) as pool:
-            results = list(pool.map(self._safe_fetch_type, self.types))
+            results = list(pool.map(lambda t: self._safe_fetch_type(league, t), self.types))
 
         # ชื่อซ้ำข้ามหมวด: หมวดที่มาก่อนใน self.types ชนะ (exchange มาก่อนยูนีค —
         # ราคา exchange เป็นของชิ้นเดียวกันเป๊ะ ส่วนยูนีคเป็นราคาคร่าว ๆ ตามชื่อ)
@@ -83,36 +131,20 @@ class PriceRepository:
             for key, entry in partial.items():
                 (variants if VARIANT_SEP in key else merged).setdefault(key, entry)
 
-        # ถ้าดึงรอบนี้ไม่ได้อะไรเลย (น่าจะเน็ตหลุดชั่วคราว) แต่เคยมีราคาแล้ว -> คงราคาเดิมไว้
-        # ไม่งั้น auto-refresh ที่พลาดจะทำให้ราคาหายหมดจนกว่าจะถึงรอบถัดไป
-        if not merged and self.item_count > 0:
-            print("[PriceRepository] refresh ได้ 0 รายการ (เน็ตหลุด?) — คงราคาเดิมไว้")
-            return self.snapshot
-
         keys_by_length: dict[int, list[str]] = {}
         for key in merged:
             keys_by_length.setdefault(len(key), []).append(key)
 
-        snapshot = PriceSnapshot(
+        return PriceSnapshot(
             prices=merged,
             keys_by_length=keys_by_length,
             fetched_at=time.time(),
             variants=variants,
         )
-        with self._lock:
-            self._snapshot = snapshot
-            self._generation += 1
 
-        for callback in list(self._on_update):
-            try:
-                callback(snapshot)
-            except Exception as exc:  # callback พังไม่ควรทำให้ refresh พัง
-                print(f"[PriceRepository] on_update callback failed: {exc}")
-        return snapshot
-
-    def _safe_fetch_type(self, exchange_type: str) -> dict[str, PriceEntry]:
+    def _safe_fetch_type(self, league: str, exchange_type: str) -> dict[str, PriceEntry]:
         try:
-            return fetch_type(self.league, exchange_type, self.timeout)
+            return fetch_type(league, exchange_type, self.timeout)
         except Exception as exc:
             print(f"[PriceRepository] {exc}")
             return {}
