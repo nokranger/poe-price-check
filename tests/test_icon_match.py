@@ -153,6 +153,51 @@ class TestMatchGrid(unittest.TestCase):
         hits = match_grid(s.pixels, s.w, s.h, Grid(22, 29, 12, 6), self.library)
         self.assertEqual([h.icons for h in hits], [("small1",)])
 
+    def test_more_identical_icons_than_the_shortlist_are_all_reported(self):
+        base = self.icons[0]
+        twins = [IconTemplate(f"twin{n}", 1, 1, base.pixels) for n in range(12)]
+        library = IconLibrary([*self.icons, *twins])
+        self.assertEqual(set(self.scan([(base, 0, 0)], library)[0, 0]), {"small0", *(t.key for t in twins)})
+        self.assertEqual(len(library), len(self.icons) + len(twins))
+
+    def test_large_item_whose_art_hides_its_first_cell(self):
+        for w, h in ((2, 3), (2, 1)):
+            icon = make_icon("hider", w, h, seed=77)
+            px = bytearray(icon.pixels)
+            rnd = random.Random(5)
+            for y in range(0, CELL, 4):
+                for x in range(0, CELL, 4):
+                    block = bytes((rnd.randrange(256), rnd.randrange(256), rnd.randrange(256), 255)) * 4
+                    for k in range(4):
+                        at = ((y + k) * w * CELL + x) * 4
+                        px[at:at + 16] = block
+            icon = IconTemplate("hider", w, h, bytes(px))
+            found = self.scan([(icon, 3, 2), (self.icons[1], 8, 0)], IconLibrary([*self.icons, icon]))
+            self.assertEqual(found, {(3, 2): ("hider",), (8, 0): ("small1",)}, (w, h))
+
+    def test_item_in_a_grid_flush_with_the_screen_edge(self):
+        for x, y in ((0, 0), (640 - 12 * CELL - 1, 360 - 5 * CELL - 1)):
+            with self.subTest(x=x, y=y):
+                s = Screen(640, 360)
+                s.grid(x, y, 12, 5, [(self.icons[0], 0, 0), (self.icons[1], 11, 4)])
+                hits = match_grid(s.pixels, s.w, s.h, Grid(x, y, 12, 5), self.library)
+                self.assertEqual({(h.x, h.y, h.icons) for h in hits},
+                                 {(x, y, (self.icons[0].key,)),
+                                  (x + 11 * CELL, y + 4 * CELL, (self.icons[1].key,))})
+
+
+class TestShrink(unittest.TestCase):
+    def test_is_the_floored_block_mean(self):
+        rnd = random.Random(9)
+        for step in (2, 4):
+            w, h = 3 * step, 2 * step
+            for px in (rnd.randbytes(w * h * 4), bytes((255,)) * (w * h * 4)):
+                want = bytes(
+                    sum(px[((y + dy) * w + x + dx) * 4 + c] for dy in range(step) for dx in range(step))
+                    // step ** 2
+                    for y in range(0, h, step) for x in range(0, w, step) for c in range(4))
+                self.assertEqual(shrink(px, w, h, step), want)
+
 
 class TestIconPrices(unittest.TestCase):
     def row(self, *entries):
