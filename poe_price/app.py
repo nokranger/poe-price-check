@@ -32,7 +32,7 @@ _HK_CURRENCY = 4
 _HK_SETTINGS = 5
 _HK_ICONS = 6
 _VK_Q = 0x51
-_VK_F8 = 0x77  # เปิดหน้า Settings (ปุ่มตายตัว)
+_VK_F8 = 0x77
 
 # ลำดับหน่วยเงินที่สลับด้วยปุ่ม currency
 _CURRENCIES = ("divine", "exalted", "chaos")
@@ -65,6 +65,8 @@ class App:
         self._clip_seq: int | None = None
         self._popup: dict | None = None   # ป้ายราคาของชิ้นที่ก๊อปล่าสุด {quote, trade, pos}
         self._popup_token = 0             # กันผลเทรดที่มาช้าไปทับป้ายของชิ้นใหม่
+        self._settings_win = None         # หน้าตั้งค่าที่เปิดอยู่ (กันเปิดซ้อน)
+        self._settings_event = None       # สัญญาณจากการเปิดโปรแกรมซ้ำ = ขอเปิดหน้าตั้งค่า
         self._hide_timer = None           # after-id ของการซ่อนอัตโนมัติ (ใช้ร่วมกันทุกโหมด)
         self._trade = None                # TradeClient (สร้างตอนใช้ครั้งแรก)
         # repo.league อาจถูก worker (_sync_leagues) เปลี่ยนตอนย้ายลีกอัตโนมัติ — ส่วน config
@@ -117,9 +119,9 @@ class App:
         n = self.repo.item_count
         if n > 0:
             text = (f"พร้อม! ได้ราคา {n} รายการ (ลีก {league}) — {c.toggle_key} แสดง/ซ่อน · "
-                    f"{c.currency_key} หน่วยเงิน · F8 ตั้งค่า")
+                    f"{c.currency_key} หน่วยเงิน · {c.settings_key} ตั้งค่า")
         else:
-            text = f"ดึงราคาลีก {league} ไม่ได้ (เช็คเน็ต/ชื่อลีก) — กด F8 → 'ดึงราคาใหม่ตอนนี้'"
+            text = f"ดึงราคาลีก {league} ไม่ได้ (เช็คเน็ต/ชื่อลีก) — กด {c.settings_key} → 'ดึงราคาใหม่ตอนนี้'"
         if switched_from:
             text = f"ลีก {switched_from} จบแล้ว → เปลี่ยนเป็น {league} ให้อัตโนมัติ · {text}"
         return text
@@ -130,10 +132,10 @@ class App:
             self._hotkeys.stop()
             self._hotkeys.join(timeout=1.5)  # รอให้ตัวเก่าปล่อยปุ่มก่อน กันชนกับปุ่มเดิม
         c = self.config
-        # ลงทะเบียน "ทางออกฉุกเฉิน" (เปิด Settings = F8, ออก = Ctrl+Alt+Q) ก่อนเสมอ —
-        # ถ้าผู้ใช้เผลอตั้งปุ่มอื่นชน F8 ตัวที่ลงก่อนจะชนะ -> ยังเปิด Settings ไปแก้ได้
+        # ลงทะเบียน "ทางออกฉุกเฉิน" (เปิด Settings, ออก = Ctrl+Alt+Q) ก่อนเสมอ —
+        # ถ้าปุ่มอื่นใน config ชนปุ่ม Settings ตัวที่ลงก่อนจะชนะ -> ยังเปิด Settings ไปแก้ได้
         self._hotkeys = HotkeyListener({
-            _HK_SETTINGS: (0, _VK_F8, lambda: self.queue.put(("settings", None))),
+            _HK_SETTINGS: (0, key_name_to_vk(c.settings_key, _VK_F8), lambda: self.queue.put(("settings", None))),
             _HK_QUIT: (MOD_CONTROL | MOD_ALT, _VK_Q, lambda: self.queue.put(("quit", None))),
             _HK_TOGGLE: (0, key_name_to_vk(c.toggle_key, 0x78),
                          lambda: self.queue.put(("toggle", None))),
@@ -152,12 +154,12 @@ class App:
             return
         names = {
             _HK_TOGGLE: self.config.toggle_key, _HK_CURRENCY: self.config.currency_key,
-            _HK_ICONS: self.config.icon_key, _HK_SETTINGS: "F8", _HK_QUIT: "Ctrl+Alt+Q",
+            _HK_ICONS: self.config.icon_key, _HK_SETTINGS: self.config.settings_key, _HK_QUIT: "Ctrl+Alt+Q",
         }
         bad = [names.get(i, str(i)) for i in sorted(hk.failed)]
         if bad:
             self._status("ปุ่มลัดถูกโปรแกรมอื่นใช้อยู่: " + ", ".join(bad)
-                         + " — ปิดโปรแกรมที่เปิดซ้อน/แอปอื่น หรือเปลี่ยนปุ่มใน F8")
+                         + " — ดับเบิลคลิก PoE Price Check อีกครั้งเพื่อเปิดหน้าตั้งค่า แล้วเปลี่ยนปุ่ม")
 
     def stop(self) -> None:
         self._running = False
@@ -213,6 +215,8 @@ class App:
                         self.config.save()
         except queue.Empty:
             pass
+        if _settings_requested(self._settings_event):
+            self._open_settings()
         if self._running:
             self.overlay.root.after(50, self._poll)
 
@@ -286,7 +290,12 @@ class App:
     def _open_settings(self) -> None:
         from .settings import open_settings
 
-        open_settings(self.overlay.root, self.config, self._apply_settings,
+        win = self._settings_win
+        if win is not None and win.winfo_exists():
+            win.lift()
+            win.focus_force()
+            return
+        self._settings_win = open_settings(self.overlay.root, self.config, self._apply_settings,
                       self._refresh_now, lambda: self.queue.put(("quit", None)),
                       leagues=self._leagues)
 
@@ -295,13 +304,14 @@ class App:
         league_changed = new["league"] != c.league
         keys_changed = (
             new["toggle_key"] != c.toggle_key or new["currency_key"] != c.currency_key
-            or new["icon_key"] != c.icon_key
+            or new["icon_key"] != c.icon_key or new["settings_key"] != c.settings_key
         )
         c.league = new["league"]
         c.currency = new["currency"]
         c.toggle_key = new["toggle_key"]
         c.currency_key = new["currency_key"]
         c.icon_key = new["icon_key"]
+        c.settings_key = new["settings_key"]
         c.window_alpha = new["window_alpha"]
         c.auto_hide = new["auto_hide"]
         c.clipboard_mode = new["clipboard_mode"]
@@ -638,6 +648,7 @@ class App:
 
 _MUTEX_NAME = "PoePriceCheck_SingleInstance_Mutex_v1"
 _ERROR_ALREADY_EXISTS = 183
+_SETTINGS_EVENT_NAME = "PoePriceCheck_OpenSettings_Event_v1"
 
 
 def _acquire_single_instance():
@@ -653,6 +664,40 @@ def _acquire_single_instance():
     if kernel32.GetLastError() == _ERROR_ALREADY_EXISTS:
         return None
     return handle
+
+
+def _create_settings_event():
+    """ตัวที่เปิดอยู่สร้างสัญญาณ (named event) ไว้ให้ตัวที่เปิดซ้ำสะกิด. None = สร้างไม่ได้."""
+    import ctypes
+
+    create = ctypes.windll.kernel32.CreateEventW
+    create.restype = ctypes.c_void_p
+    return create(None, False, False, _SETTINGS_EVENT_NAME)  # auto-reset: อ่านแล้วดับเอง
+
+
+def _settings_requested(event) -> bool:
+    if not event:
+        return False
+    import ctypes
+
+    return ctypes.windll.kernel32.WaitForSingleObject(ctypes.c_void_p(event), 0) == 0
+
+
+def _ask_running_app_for_settings() -> bool:
+    """บอกตัวที่เปิดอยู่ให้เปิดหน้าตั้งค่า — ทางเข้าที่ไม่ต้องพึ่งปุ่มลัดเลย.
+    คืน False ถ้าตัวที่เปิดอยู่เป็นเวอร์ชันเก่าที่ไม่มีสัญญาณนี้."""
+    import ctypes
+
+    kernel32 = ctypes.windll.kernel32
+    kernel32.OpenEventW.restype = ctypes.c_void_p
+    event = kernel32.OpenEventW(0x0002, False, _SETTINGS_EVENT_NAME)  # EVENT_MODIFY_STATE
+    if not event:
+        return False
+    # ผู้ใช้เพิ่งคลิกเรา เราจึงมีสิทธิ์โฟกัส -> ยกสิทธิ์ให้ตัวเดิมดึงหน้าตั้งค่าขึ้นมาได้
+    ctypes.windll.user32.AllowSetForegroundWindow(-1)
+    ok = bool(kernel32.SetEvent(ctypes.c_void_p(event)))
+    kernel32.CloseHandle(ctypes.c_void_p(event))
+    return ok
 
 
 def _warn_already_running() -> None:
@@ -732,7 +777,8 @@ def main() -> int:
     _mutex = _acquire_single_instance()
     if _mutex is None:
         print("มีโปรแกรมเปิดอยู่แล้ว — ไม่เปิดซ้อน")
-        _warn_already_running()
+        if not _ask_running_app_for_settings():
+            _warn_already_running()
         return 0
 
     config = AppConfig.load()
@@ -741,10 +787,12 @@ def main() -> int:
 
     print(f"league={config.league}  (สแกนทั้งจอ)")
     print(f"เปิด overlay — {config.toggle_key} แสดง/ซ่อน · {config.currency_key} หน่วยเงิน · "
-          f"F8 ตั้งค่า · Ctrl+Alt+Q ออก")
+          f"{config.settings_key} ตั้งค่า · Ctrl+Alt+Q ออก")
     exit_code = 0
     try:
-        App(config).run()
+        app = App(config)
+        app._settings_event = _create_settings_event()
+        app.run()
     except Exception:
         # .exe แบบ --windowed ไม่มีหน้าต่าง cmd ให้เห็น error — ถ้าไม่เด้งบอก ผู้ใช้จะเห็นแค่
         # "กดเปิดแล้วไม่มีอะไรขึ้น" แล้วไม่มีใครรู้ว่าพังเพราะอะไร
