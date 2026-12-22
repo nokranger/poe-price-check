@@ -77,6 +77,19 @@ class TestFindGrids(unittest.TestCase):
             self.assertLessEqual(abs(g.x - want[0]), 1)
             self.assertLessEqual(abs(g.y - want[1]), 1)
 
+    def test_measures_real_pitch_when_scale_is_slightly_off(self):
+        # ขนาดหน้าต่างคลาดเล็กน้อย -> ช่องห่างกัน 32.3px แทน 32 ช่องท้ายต้องไม่เหลื่อม
+        s = Screen(520, 260)
+        for i in range(13):
+            s.rect(round(30 + i * 32.3), 40, 1, 162, (30, 52, 62))
+        for j in range(6):
+            s.rect(30, round(40 + j * 32.3), 389, 1, (30, 52, 62))
+        (grid,) = find_grids(s.pixels, s.w, s.h)
+        self.assertEqual((grid.cols, grid.rows), (12, 5))
+        x, y = grid.cell(11, 4)
+        self.assertLessEqual(abs(x - (30 + 11 * 32.3)), 1.5)
+        self.assertLessEqual(abs(y - (40 + 4 * 32.3)), 1.5)
+
     def test_no_grid_on_plain_or_noisy_screen(self):
         plain = Screen(400, 300)
         self.assertEqual(find_grids(plain.pixels, 400, 300), [])
@@ -106,6 +119,14 @@ class TestMatchGrid(unittest.TestCase):
 
     def test_empty_cells_give_nothing(self):
         self.assertEqual(self.scan([]), {})
+
+    def test_three_digit_stack_number_does_not_hide_item(self):
+        icon = self.icons[3]
+        s = Screen(440, 260)
+        s.grid(20, 30, 12, 6, [(icon, 0, 0)])
+        s.rect(22, 32, 17, 9, (255, 255, 255))  # แทนเลข 460 มุมซ้ายบน
+        hits = match_grid(s.pixels, s.w, s.h, Grid(20, 30, 12, 6), self.library)
+        self.assertEqual([h.icons for h in hits], [(icon.key,)])
 
     def test_near_identical_icons_are_reported_together(self):
         base = self.icons[0]
@@ -140,7 +161,7 @@ class TestIconPrices(unittest.TestCase):
         self.assertEqual(self.row(none, PriceEntry(1.0, 1.0)).price("divine"), (1.0, False))
 
     def test_fmt_compact_stays_short(self):
-        cases = {134054: "134k", 414.9: "415", 29.14: "29.1", 1.5: "1.5", 0.123: "0.12", 0.0003: "<.01", 0: "0"}
+        cases = {134054: "134k", 414.9: "415", 29.14: "29.1", 1.5: "1.5", 0.123: "0.12", 0.0003: "<.01", 0: "<.1"}
         for value, text in cases.items():
             self.assertEqual(fmt_compact(value), text)
 

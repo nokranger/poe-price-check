@@ -23,6 +23,8 @@ FINE = 16               # พิกเซลต่อช่อง ของช�
 CELL_PER_HEIGHT = 52.67 / 1080
 
 MIN_SCORE = 0.84        # ภาพจริง: ของที่ถูกได้ 0.89-0.99, ของที่ไม่มีในฐานราคาได้ไม่เกิน 0.80
+CLEAR_SCORE = 0.80      # ต่ำกว่า MIN_SCORE ได้ถึงเท่านี้ ถ้าทิ้งห่างตัวรองชัดเจน (CLEAR_GAP)
+CLEAR_GAP = 0.10
 TIE_MARGIN = 0.04       # ตัวรองห่างไม่ถึงเท่านี้ = แยกไม่ออก
 _TOP = 8                # จำนวนตัวที่ผ่านจากชั้นหยาบไปชั้นละเอียด
 _COARSE_START = 0.45    # ชั้นหยาบก่อนเลื่อน: ต่ำกว่านี้ไม่มีทางใช่
@@ -37,12 +39,19 @@ _MIN_GRID_CELLS = 12    # เล็กกว่านี้ถือว่าเ
 
 @dataclass(frozen=True, slots=True)
 class Grid:
-    """ตารางที่เจอ: มุมซ้ายบน (พิกเซลของภาพที่ย่อแล้ว) + จำนวนช่อง."""
+    """ตารางที่เจอ: มุมซ้ายบน (พิกเซลของภาพที่ย่อแล้ว) + จำนวนช่อง + ระยะห่างช่องที่วัดได้จริง
+    (ใกล้ CELL แต่ไม่เป๊ะ — ถ้าไม่วัด ความคลาดเคลื่อนจะสะสมจนช่องท้าย ๆ เหลื่อมไปหลายพิกเซล)."""
 
-    x: int
-    y: int
+    x: float
+    y: float
     cols: int
     rows: int
+    pitch_x: float = CELL
+    pitch_y: float = CELL
+
+    def cell(self, i: int, j: int) -> tuple[int, int]:
+        """มุมซ้ายบนของช่อง (คอลัมน์ i, แถว j)."""
+        return round(self.x + i * self.pitch_x), round(self.y + j * self.pitch_y)
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,13 +108,13 @@ def shrink(pixels: bytes, w: int, h: int, step: int) -> bytes:
     return bytes(out)
 
 
-def _template(pixels: bytes, w: int, h: int, cell: int, bg) -> tuple[list[float], list[float], float] | None:
+def _template(pixels: bytes, w: int, h: int, cell: int, bg, digits: int = 9) -> tuple[list[float], list[float], float] | None:
     """เตรียม (แม่แบบ, น้ำหนัก, จำนวน) สำหรับ _score. แม่แบบ = ไอคอนวางบนพื้นหลัง bg,
-    ลบค่าเฉลี่ยและทำให้ยาว 1 แล้ว; นอก mask เป็น 0. คืน None ถ้ารูปใส/เรียบเกินจะเทียบ."""
+    ลบค่าเฉลี่ยและทำให้ยาว 1 แล้ว; นอก mask เป็น 0. digits = ความกว้างที่เว้นให้เลขจำนวน (/32 ช่อง). คืน None ถ้ารูปใส/เรียบเกินจะเทียบ."""
     size = w * cell
     # ของที่ซ้อนได้ (ช่องเดียว) มีเลขจำนวนทับมุมซ้ายบน หรือขวาล่าง -> ไม่เอามาเทียบ
     stackable = w == h == 1
-    tl_w, tl_h = cell * 9 // 32, cell * 11 // 32
+    tl_w, tl_h = cell * digits // 32, cell * 11 // 32
     br_x, br_y = cell - cell * 17 // 32, cell - tl_h
     values: list[float] = []
     weights: list[float] = []
@@ -285,7 +294,52 @@ def find_grids(pixels: bytes, width: int, height: int) -> list[Grid]:
         if not any(g.x < o.x + o.cols * CELL and o.x < g.x + g.cols * CELL
                    and g.y < o.y + o.rows * CELL and o.y < g.y + g.rows * CELL for o in grids):
             grids.append(g)
-    return grids
+    return [_refine(g, green, width, height) for g in grids]
+
+
+def _refine(grid: Grid, green: bytes, width: int, height: int) -> Grid:
+    """วัดตำแหน่งเส้นแต่ละเส้นละเอียดระดับเศษพิกเซล แล้วลากเส้นตรงผ่าน -> จุดเริ่ม + ระยะช่องจริง.
+    การเทียบรูปไวต่อการเหลื่อม 2-3 พิกเซลมาก ขั้นตอนนี้จึงสำคัญต่อจำนวนของที่จำได้."""
+
+    def fit(start: float, count: int, length: int, sample) -> tuple[float, float]:
+        lines = []  # (ลำดับเส้น, ความแรงของเส้นที่แต่ละตำแหน่งรอบ ๆ จุดที่คาด)
+        for k in range(count + 1):
+            at = round(start) + k * CELL
+            if at - 6 < 0 or at + 6 >= length:
+                continue
+            lanes = [sample(at + d) for d in range(-6, 7)]
+            lines.append((k, [sum(max(0, min(40, a + a - b - c))
+                                  for b, a, c in zip(lanes[d - 2], lanes[d], lanes[d + 2]))
+                              for d in range(2, 11)]))
+        if len(lines) < 3:
+            return start, CELL
+        # ทุกเส้นต้องเหลื่อมไปทางเดียวกัน -> หาระยะเหลื่อมร่วมก่อน กันไปจับกรอบหน้าต่างแทนเส้นตาราง
+        shared = [sum(p[d] for _, p in lines) for d in range(9)]
+        common = max(range(9), key=shared.__getitem__)
+        points = []
+        for k, power in lines:
+            span = range(max(0, common - 2), min(9, common + 3))
+            peak = max(span, key=power.__getitem__)
+            near = range(max(0, peak - 1), min(9, peak + 2))
+            total = sum(power[d] for d in near)
+            if total:
+                points.append((k, round(start) + k * CELL - 4 + sum(d * power[d] for d in near) / total, total))
+        weight = sum(w for *_, w in points)
+        if len(points) < 3:
+            return start, CELL
+        mk = sum(k * w for k, _, w in points) / weight
+        mp = sum(p * w for _, p, w in points) / weight
+        var = sum(w * (k - mk) ** 2 for k, _, w in points)
+        pitch = sum(w * (k - mk) * (p - mp) for k, p, w in points) / var
+        if abs(pitch - CELL) > 0.7:
+            return start, CELL  # เส้นที่จับได้ไม่น่าเชื่อ
+        return mp - mk * pitch, pitch
+
+    top, bottom = int(grid.y), min(height, int(grid.y) + grid.rows * CELL)
+    left, right = int(grid.x), min(width, int(grid.x) + grid.cols * CELL)
+    x, px = fit(grid.x, grid.cols, width, lambda at: green[top * width + at:bottom * width:width * _SAMPLE])
+    y, py = fit(grid.y, grid.rows, height, lambda at: green[at * width + left:at * width + right:_SAMPLE])
+    return Grid(x, y, grid.cols, grid.rows, px, py)
 
 
 # ---- เทียบรูป --------------------------------------------------------------
@@ -300,7 +354,7 @@ def _background(pixels: bytes, width: int, x: int, y: int) -> tuple[int, int, in
             i = ((y + py) * width + x + px) * 4
             ring.append((pixels[i], pixels[i + 1], pixels[i + 2]))
     tinted = [c for c in ring if max(c) - sorted(c)[1] >= 14 and max(c) < 110]
-    if len(tinted) < len(ring) * 0.3:
+    if len(tinted) < len(ring) * 0.15:  # ไอคอนใหญ่บังพื้นหลังได้เกือบหมด
         return None
     mid = len(tinted) // 2
     return tuple(sorted(c[k] for c in tinted)[mid] for k in range(3))  # type: ignore[return-value]
@@ -370,24 +424,31 @@ def _match_at(pixels, width, height, x, y, shape, icons, bg) -> tuple[float, tup
         s, cx, cy = best[i]
         if s < _COARSE_MIN:
             break
-        template = _template(shrink(icons[i].pixels, w, h, CELL // FINE), *shape, FINE, bg)
-        if template is None:
-            continue
-        top, at = 0.0, (cx, cy)
-        for dx in (cx - 1, cx, cx + 1):
-            for dy in (cy - 1, cy, cy + 1):
-                if (dx, dy) not in cache:
-                    raw = patch_at(dx, dy)
-                    if raw is None:
-                        continue
-                    vals = [float(v) for v in shrink(raw, w, h, CELL // FINE)]
-                    cache[dx, dy] = (vals, [v * v for v in vals])
-                s = _score(*cache[dx, dy], template)
-                if s > top:
-                    top, at = s, (dx, dy)
-        out.append((top, icons[i].key, template, at))
+        small = shrink(icons[i].pixels, w, h, CELL // FINE)
+        top, at, template = 0.0, (cx, cy), None
+        # ของช่องเดียวลองสองแบบ: เลขจำนวนหลักเดียว / สองสามหลัก (เช่น 460) ซึ่งบังรูปกว้างกว่า
+        for digits in ((9, 18) if shape == (1, 1) else (9,)):
+            tried = _template(small, *shape, FINE, bg, digits)
+            if tried is None:
+                continue
+            for dx in (cx - 1, cx, cx + 1):
+                for dy in (cy - 1, cy, cy + 1):
+                    if (dx, dy) not in cache:
+                        raw = patch_at(dx, dy)
+                        if raw is None:
+                            continue
+                        vals = [float(v) for v in shrink(raw, w, h, CELL // FINE)]
+                        cache[dx, dy] = (vals, [v * v for v in vals])
+                    s = _score(*cache[dx, dy], tried)
+                    if s > top:
+                        top, at, template = s, (dx, dy), tried
+        if template is not None:
+            out.append((top, icons[i].key, template, at))
     out.sort(key=lambda o: o[0], reverse=True)
-    if not out or out[0][0] < MIN_SCORE:
+    if not out:
+        return None
+    second = out[1][0] if len(out) > 1 else 0.0
+    if out[0][0] < MIN_SCORE and (out[0][0] < CLEAR_SCORE or out[0][0] - second < CLEAR_GAP):
         return None
     top, key, template, at = out[0]
     ties = [o[1] for o in out[1:]
@@ -400,7 +461,10 @@ def match_grid(pixels: bytes, width: int, height: int, grid: Grid, library: Icon
     todo: dict[tuple[int, int], tuple[int, int, int]] = {}
     for j in range(grid.rows):
         for i in range(grid.cols):
-            bg = _background(pixels, width, grid.x + i * CELL, grid.y + j * CELL)
+            x, y = grid.cell(i, j)
+            if x < 0 or y < 0 or x + CELL > width or y + CELL > height:
+                continue
+            bg = _background(pixels, width, x, y)
             if bg is not None:
                 todo[i, j] = bg
 
@@ -409,7 +473,7 @@ def match_grid(pixels: bytes, width: int, height: int, grid: Grid, library: Icon
     for i, j in list(todo):
         if (i, j) not in todo:
             continue  # ถูกของชิ้นใหญ่ก่อนหน้าครอบไปแล้ว
-        x, y = grid.x + i * CELL, grid.y + j * CELL
+        x, y = grid.cell(i, j)
         best: tuple[float, tuple[int, int], tuple[str, ...]] | None = None
         for shape, icons in library.by_shape.items():
             covered = [(i + a, j + b) for a in range(shape[0]) for b in range(shape[1])]

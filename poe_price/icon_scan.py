@@ -58,7 +58,8 @@ def fmt_compact(value: float) -> str:
         return f"{value:.0f}"
     if value >= 0.01:
         return f"{value:.3g}" if value >= 1 else f"{value:.2g}"
-    return "<.01" if value > 0 else "0"
+    # exalted/chaos ถูกปัดเหลือทศนิยม 1 ตำแหน่ง -> 0 แปลว่า "น้อยกว่า 0.1" ไม่ใช่ฟรี
+    return "<.01" if value > 0 else "<.1"
 
 
 def crop(cap: Capture, left: int, top: int, width: int, height: int) -> Capture:

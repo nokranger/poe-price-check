@@ -542,11 +542,17 @@ class App:
             value, sure = price
             unsure = unsure or not sure
             items.append(OverlayItem(x, y, fmt_compact(value) + ("" if sure else "+"), compact=True,
+                                     unit=self.config.currency,
                                      color="#ffd56b" if sure else "#ffb074"))
-        self.overlay.render(items)
         c = self.config
+        # บอกหน่วย + ปุ่มสลับ ติดกับตารางเลย — ข้อความมุมซ้ายบนอยู่ไกลสายตาจนไม่มีใครเห็น
+        left = min(min(r.x for r in self._icon_rows), self.overlay.root.winfo_screenwidth() - 340)
+        top = min(r.y for r in self._icon_rows)
+        items.append(OverlayItem(left + 2, max(16, top - 16), f"{c.currency} ต่อ 1 ชิ้น · {c.currency_key} เปลี่ยนหน่วย",
+                                 unit=c.currency, color="#ececec"))
+        self.overlay.render(items)
         hint = " · + = อาจแพงกว่านี้ กด Ctrl+C ดูตัวจริง" if unsure else ""
-        self._status(f"จำได้ {len(items)} ชิ้น (ราคาต่อชิ้น, {c.currency}){hint} — {c.icon_key} ซ่อน · "
+        self._status(f"จำได้ {len(self._icon_rows)} ชิ้น (ราคาต่อชิ้น, {c.currency}){hint} — {c.icon_key} ซ่อน · "
                      f"{c.currency_key} หน่วยเงิน")
 
     def _render_rows(self) -> None:

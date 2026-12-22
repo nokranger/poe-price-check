@@ -38,6 +38,7 @@ _BG_PAD_Y = 2
 
 _FONT = ("Segoe UI", 12, "bold")
 _COMPACT_FONT = ("Segoe UI", 9, "bold")
+_COMPACT_ICON = 13  # px ความสูงไอคอนในป้ายเล็ก
 _ICON_TARGET = 22  # px ความสูงไอคอนที่ต้องการ (รูปต้นฉบับ 64px -> subsample)
 
 # ---- panel ข่าวลือ Expedition (ตาราง Rumour | Map | Mods | Rating) ----
@@ -129,10 +130,11 @@ class Overlay:
         self.canvas.pack(fill="both", expand=True)
         self.root.update_idletasks()
         self._apply_click_through()
-        self._icons = self._load_icons()
+        self._icons = self._load_icons(_ICON_TARGET)
+        self._small_icons = self._load_icons(_COMPACT_ICON)
 
-    def _load_icons(self) -> dict[str, tk.PhotoImage]:
-        """โหลดไอคอน currency แล้วย่อให้สูง ~_ICON_TARGET. ถ้าหาไฟล์ไม่เจอก็คืน dict ว่าง
+    def _load_icons(self, target: int) -> dict[str, tk.PhotoImage]:
+        """โหลดไอคอน currency แล้วย่อให้สูง ~target. ถ้าหาไฟล์ไม่เจอก็คืน dict ว่าง
         (render จะ fallback ไปโชว์ชื่อหน่วยเป็นตัวอักษรแทน)."""
         icons: dict[str, tk.PhotoImage] = {}
         for unit, filename in _ICON_FILES.items():
@@ -141,7 +143,7 @@ class Overlay:
                 continue
             try:
                 img = tk.PhotoImage(file=path, master=self.root)
-                factor = max(1, round(img.height() / _ICON_TARGET))
+                factor = max(1, round(img.height() / target))
                 icons[unit] = img.subsample(factor, factor) if factor > 1 else img
             except tk.TclError as exc:
                 print(f"[overlay] โหลดไอคอน {filename} ไม่ได้: {exc}")
@@ -177,7 +179,8 @@ class Overlay:
 
     def _draw_item(self, index: int, it: OverlayItem) -> None:
         tag = f"it{index}"
-        icon = self._icons.get(it.unit) if it.unit else None
+        icons = self._small_icons if it.compact else self._icons
+        icon = icons.get(it.unit) if it.unit else None
         font = _COMPACT_FONT if it.compact else _FONT
         pad_x, pad_y = (2, 0) if it.compact else (_BG_PAD_X, _BG_PAD_Y)
         x = it.x
@@ -190,7 +193,7 @@ class Overlay:
         text_x = x
         if icon is not None:
             self.canvas.create_image(x, it.y, image=icon, anchor="w", tags=tag)
-            text_x = x + icon.width() + 5
+            text_x = x + icon.width() + (1 if it.compact else 5)
             label = it.text
         else:
             # ไม่มีไอคอน -> เติมชื่อหน่วยเป็นตัวอักษร (ยกเว้น "?" ที่ unit เป็น None)
