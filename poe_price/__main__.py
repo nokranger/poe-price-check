@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import sys
 
+from .clip_price import fmt_price
 from .leagues import DEFAULT_LEAGUE
 from .repository import PriceRepository
 
@@ -57,14 +58,14 @@ def main(argv: list[str] | None = None) -> int:
         if not entry.has_market_data:
             print(f'"{args.search}": รู้จักไอเทม แต่ยังไม่มีข้อมูลซื้อขาย{how}')
             return 0
-        print(f'"{args.search}":  {entry.divine_value:.4g} divine  ({entry.exalted_value:g} exalted){how}')
+        print(f'"{args.search}":  {fmt_price(entry.divine_value)} divine  ({fmt_price(entry.exalted_value)} exalted){how}')
         return 0
 
     priced = [(k, e) for k, e in snapshot.prices.items() if e.has_market_data]
     priced.sort(key=lambda kv: kv[1].divine_value, reverse=True)
     print(f"แพงสุด {min(args.top, len(priced))} อันดับ (divine):")
     for name, entry in priced[: args.top]:
-        print(f"  {entry.divine_value:>10.4g} div  {entry.exalted_value:>10g} ex   {name}")
+        print(f"  {fmt_price(entry.divine_value):>14} div  {fmt_price(entry.exalted_value):>14} ex   {name}")
     return 0
 
 

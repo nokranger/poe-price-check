@@ -169,7 +169,7 @@ class TestQuoteItem(unittest.TestCase):
         self.assertIsNone(quote_item(SNAP, parse_item_text(text)).total("divine"))
 
     def test_fmt_price_never_scientific(self):
-        self.assertEqual(fmt_price(134054.2), "134,054")
+        self.assertEqual(fmt_price(134054.2), "134,054.2")
         self.assertEqual(fmt_price(0.00309), "0.00309")
         self.assertEqual(fmt_price(414.9), "414.9")
         self.assertEqual(fmt_price(25.0), "25")

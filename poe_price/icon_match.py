@@ -101,12 +101,12 @@ def shrink(pixels: bytes, w: int, h: int, step: int) -> bytes:
     """ย่อภาพ 4 channel ลง step เท่า (เฉลี่ยทั้งบล็อก)."""
     n = step * step
     stride = w * 4
-    out = bytearray()
-    for y in range(0, h, step):
-        rows = [pixels[(y + k) * stride:(y + k + 1) * stride] for k in range(step)]
-        for x in range(0, stride, step * 4):
-            for c in range(4):
-                out.append(sum(sum(r[x + c:x + step * 4:4]) for r in rows) // n)
+    # planes[k] = แถวที่ k ของทุกบล็อกต่อกัน -> หยิบพิกเซลตำแหน่งเดียวกันของทุกบล็อกได้ด้วย slice เดียว
+    planes = [b"".join(pixels[y * stride:(y + 1) * stride] for y in range(k, h, step)) for k in range(step)]
+    out = bytearray((w // step) * (h // step) * 4)
+    for c in range(4):
+        out[c::4] = bytes([sum(block) // n for block in
+                           zip(*[p[c + 4 * x::4 * step] for p in planes for x in range(step)])])
     return bytes(out)
 
 
@@ -127,12 +127,12 @@ def _template(pixels: bytes, w: int, h: int, cell: int, bg, digits: int = 9) -> 
         for x in range(size):
             a = pixels[i + 3]
             if a <= _ALPHA_MIN or (stackable and ((x < tl_w and y < tl_h) or (x >= br_x and y >= br_y))):
-                values += (0.0, 0.0, 0.0, 0.0)
-                weights += (0.0, 0.0, 0.0, 0.0)
+                values += (0.0, 0.0, 0.0)
+                weights += (0.0, 0.0, 0.0)
             else:
                 k = 1.0 - a / 255.0
-                values += (pixels[i] + b0 * k, pixels[i + 1] + g0 * k, pixels[i + 2] + r0 * k, 0.0)
-                weights += (1.0, 1.0, 1.0, 0.0)
+                values += (pixels[i] + b0 * k, pixels[i + 1] + g0 * k, pixels[i + 2] + r0 * k)
+                weights += (1.0, 1.0, 1.0)
             i += 4
     n = sum(weights)
     if n < 3 * cell * cell * 0.08:
@@ -143,6 +143,13 @@ def _template(pixels: bytes, w: int, h: int, cell: int, bg, digits: int = 9) -> 
     if norm < 1e-6:
         return None
     return [v / norm for v in centred], weights, n
+
+
+def _values(pixels: bytes) -> list[float]:
+    """BGRA -> [b, g, r, b, g, r, …] เรียงแบบเดียวกับแม่แบบของ _template (alpha ไม่ได้ใช้เทียบ)."""
+    bgr = bytearray(pixels)
+    del bgr[3::4]
+    return [float(v) for v in bgr]
 
 
 def _score(patch: list[float], squares: list[float], template) -> float:
@@ -399,9 +406,10 @@ def _closer(patch: list[float], a, b) -> bool:
     return sum(ra[k] for k in pick) < 0.6 * sum(rb[k] for k in pick)
 
 
-def _match_at(pixels, width, height, x, y, shape, icons, bg) -> tuple[float, tuple[str, ...]] | None:
+def _match_at(pixels, width, height, x, y, shape, icons, bg, fine) -> tuple[float, tuple[str, ...]] | None:
     """(คะแนน, ไอคอนที่น่าจะใช่) ในตำแหน่งนี้; ได้หลายตัว = แยกไม่ออก. None = ไม่มีตัวไหนใช่.
-    ลองเลื่อน ±2 พิกเซล เพราะขอบตารางหลังย่อภาพไม่ลงพิกเซลพอดี."""
+    ลองเลื่อน ±2 พิกเซล เพราะขอบตารางหลังย่อภาพไม่ลงพิกเซลพอดี.
+    fine = ไอคอนที่ย่อเป็นขนาด FINE แล้ว ใช้ซ้ำข้ามช่องในการสแกนครั้งเดียวกัน."""
     w, h = shape[0] * CELL, shape[1] * CELL
 
     def patch_at(dx: int, dy: int) -> bytes | None:
@@ -416,7 +424,7 @@ def _match_at(pixels, width, height, x, y, shape, icons, bg) -> tuple[float, tup
         raw = patch_at(dx, dy)
         if raw is None:
             continue
-        patch = [float(v) for v in shrink(raw, w, h, CELL // COARSE)]
+        patch = _values(shrink(raw, w, h, CELL // COARSE))
         squares = [v * v for v in patch]
         for i in pool:
             s = _score(patch, squares, icons[i].coarse)
@@ -434,7 +442,9 @@ def _match_at(pixels, width, height, x, y, shape, icons, bg) -> tuple[float, tup
         s, cx, cy = best[i]
         if s < _COARSE_MIN:
             break
-        small = shrink(icons[i].pixels, w, h, CELL // FINE)
+        small = fine.get(icons[i].key)
+        if small is None:
+            small = fine[icons[i].key] = shrink(icons[i].pixels, w, h, CELL // FINE)
         top, at, template = 0.0, (cx, cy), None
         # ของช่องเดียวลองสองแบบ: เลขจำนวนหลักเดียว / สองสามหลัก (เช่น 460) ซึ่งบังรูปกว้างกว่า
         for digits in ((9, 18) if shape == (1, 1) else (9,)):
@@ -447,7 +457,7 @@ def _match_at(pixels, width, height, x, y, shape, icons, bg) -> tuple[float, tup
                         raw = patch_at(dx, dy)
                         if raw is None:
                             continue
-                        vals = [float(v) for v in shrink(raw, w, h, CELL // FINE)]
+                        vals = _values(shrink(raw, w, h, CELL // FINE))
                         cache[dx, dy] = (vals, [v * v for v in vals])
                     s = _score(*cache[dx, dy], tried)
                     if s > top:
@@ -480,6 +490,7 @@ def match_grid(pixels: bytes, width: int, height: int, grid: Grid, library: Icon
 
     hits: list[IconHit] = []
     taken: set[tuple[int, int]] = set()
+    fine: dict[str, bytes] = {}
     for i, j in list(todo):
         if (i, j) not in todo:
             continue  # ถูกของชิ้นใหญ่ก่อนหน้าครอบไปแล้ว
@@ -492,7 +503,7 @@ def match_grid(pixels: bytes, width: int, height: int, grid: Grid, library: Icon
                     or any(c in taken for c in covered)
                     or sum(c in todo for c in covered) * 2 < len(covered)):
                 continue
-            match = _match_at(pixels, width, height, x, y, shape, icons, todo[i, j])
+            match = _match_at(pixels, width, height, x, y, shape, icons, todo[i, j], fine)
             if match is not None and (best is None or match[0] > best[0]):
                 best = (match[0], shape, match[1])
         if best is None:

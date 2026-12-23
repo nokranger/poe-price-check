@@ -1,0 +1,4 @@
+# เครื่องมือ build เป็น .exe — ล็อกเวอร์ชันไว้ ให้ build ซ้ำได้ผลเหมือนเดิม
+# (ใช้ทั้งใน build.bat, build-onedir.bat และ .github/workflows/release.yml)
+-r requirements.txt
+pyinstaller==6.22.3

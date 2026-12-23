@@ -4,7 +4,7 @@ REM ได้ผลลัพธ์เป็น dist\PoE-Price-Check.zip -> แ�
 REM ผู้ใช้แตก zip แล้วเปิด "PoE Price Check.exe" ข้างในโฟลเดอร์
 
 echo [1/3] ตรวจ/ติดตั้ง PyInstaller ...
-py -m pip install --quiet pyinstaller
+py -m pip install --quiet -r requirements-build.txt
 
 echo [2/3] กำลัง build (onedir) ...
 py -m PyInstaller --noconfirm --onedir --windowed --name "PoE Price Check" ^

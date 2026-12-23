@@ -3,7 +3,7 @@ REM ===== Build PoE Price Helper เป็นไฟล์ .exe เดียว (
 REM ต้องมี Python + ติดตั้ง requirements แล้ว. รันไฟล์นี้ดับเบิลคลิกได้เลย.
 
 echo [1/2] ตรวจ/ติดตั้ง PyInstaller ...
-py -m pip install --quiet pyinstaller
+py -m pip install --quiet -r requirements-build.txt
 
 echo [2/2] กำลัง build (ใช้เวลาสักครู่) ...
 py -m PyInstaller --noconfirm --onefile --windowed --name "PoE Price Check" ^

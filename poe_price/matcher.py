@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 
 from .models import PriceEntry, PriceSnapshot
 from .normalizer import normalize
@@ -55,8 +56,18 @@ class MatchResult:
         return self.entry is not None
 
 
-def levenshtein(a: str, b: str) -> int:
-    """edit distance แบบสองแถว (ประหยัดหน่วยความจำ) — ตรงกับต้นฉบับ."""
+@lru_cache(maxsize=4096)
+def _letters(text: str) -> int:
+    """ชุดตัวอักษรที่มีในข้อความ เป็น bitmask (ชนกันได้ -> แค่คัดออกได้น้อยลง ไม่ผิด)."""
+    mask = 0
+    for ch in text:
+        mask |= 1 << (ord(ch) & 63)
+    return mask
+
+
+def levenshtein(a: str, b: str, limit: int | None = None) -> int:
+    """edit distance แบบสองแถว (ประหยัดหน่วยความจำ) — ตรงกับต้นฉบับ.
+    ใส่ limit = เลิกคิดทันทีที่รู้ว่าเกิน limit แน่ (คืนค่าอะไรก็ได้ที่ > limit)."""
     prev = list(range(len(b) + 1))
     curr = [0] * (len(b) + 1)
     for i in range(1, len(a) + 1):
@@ -65,6 +76,8 @@ def levenshtein(a: str, b: str) -> int:
         for j in range(1, len(b) + 1):
             cost = 0 if ai == b[j - 1] else 1
             curr[j] = min(curr[j - 1] + 1, prev[j] + 1, prev[j - 1] + cost)
+        if limit is not None and min(curr) > limit:
+            return limit + 1
         prev, curr = curr, prev
     return prev[len(b)]
 
@@ -82,13 +95,21 @@ def best_fuzzy(
     """
     best: str | None = None
     best_score = threshold
+    letters = _letters(name)
     for length in range(max(0, len(name) - 3), len(name) + 4):
         keys = keys_by_length.get(length)
         if not keys:
             continue
+        longest = max(len(name), length)
         for key in keys:
-            dist = levenshtein(name, key)
-            score = 1.0 - dist / max(len(name), len(key))
+            # แก้ได้มากสุดกี่ตัวถึงยังชนะ best_score (+1 กันเศษ float) — ส่วนใหญ่ตกตั้งแต่ด่านนี้
+            # โดยไม่ต้องคิด edit distance: ตัวอักษรที่มีฝั่งเดียว ต้องแก้อย่างน้อยตัวละครั้ง
+            limit = int((1.0 - best_score) * longest) + 1
+            other = _letters(key)
+            if (letters & ~other).bit_count() > limit or (other & ~letters).bit_count() > limit:
+                continue
+            dist = levenshtein(name, key, limit)
+            score = 1.0 - dist / longest
             if score > best_score:
                 best_score = score
                 best = key

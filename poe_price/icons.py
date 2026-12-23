@@ -17,12 +17,11 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit
 
-from . import __version__
 from .capture import Capture
+from .client import USER_AGENT
 from .icon_match import CELL, COARSE, IconLibrary, IconTemplate
 
 ICON_HOSTS = frozenset({"assets.poe.ninja", "web.poecdn.com"})
-_USER_AGENT = f"PoePriceCheck/{__version__} (+https://github.com/nokranger/poe-price-check)"
 _MAX_BYTES = 2_000_000  # รูปจริงใหญ่สุดไม่กี่สิบ KB
 _WORKERS = 6
 
@@ -45,7 +44,7 @@ def allowed(url: str) -> bool:
 def download(url: str, timeout: float = 20.0) -> bytes:
     if not allowed(url):
         raise ValueError(f"ไม่โหลดรูปจาก host นอกรายชื่อ: {url}")
-    req = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT})
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     with _opener.open(req, timeout=timeout) as resp:
         data = resp.read(_MAX_BYTES + 1)
     if len(data) > _MAX_BYTES:

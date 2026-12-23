@@ -14,12 +14,14 @@ import re
 import sys
 from dataclasses import dataclass
 
+from .clip_price import fmt_price
 from .leagues import DEFAULT_LEAGUE
 from .matcher import MatchResult
 from .ocr.base import OcrEngine, OcrLine, OcrResult
 from .repository import PriceRepository
 
-# จำนวนนำหน้าชื่อ เช่น "5x Chaos Orb" / "3 Greater Vision Rune" -> แยกออกเป็น multiplier.
+# จำนวนนำหน้าชื่อ เช่น "5x Chaos Orb" -> แยกออกเป็น multiplier. ในเกมเป็นรูป "Nx" เสมอ จึงบังคับ
+# ให้มี x ("3 Greater Vision Rune" ไม่นับ — เลขโดด ๆ อาจเป็นของที่อื่นบนจอที่ OCR อ่านติดมา).
 # token จำนวนยอมรับตัวที่ OCR มักอ่านเลขเพี้ยนด้วย (1->l/I/i/|, 0->O, 5->S, 8->B) เพราะ font
 # ในเกมทำให้ "1x" กลายเป็น "lx" บ่อย ทำให้ตัดจำนวนไม่ออก -> ชื่อมี prefix เกิน -> match ไม่เจอ.
 _QUANTITY = re.compile(r"^\s*([0-9lioIsSbB|]{1,3})\s*[x×]\s+(?=\D)", re.IGNORECASE)
@@ -135,15 +137,15 @@ def _main(argv: list[str] | None = None) -> int:
             tag = "" if r.result.method == "exact" else f" [{r.result.method}]"
             if e.has_market_data:
                 total_div += r.total_divine
-                print(f"  @({int(x):>4},{int(y):>4})  {r.total_divine:>9.4g} div  "
+                print(f"  @({int(x):>4},{int(y):>4})  {fmt_price(r.total_divine):>14} div  "
                       f"{qty}{r.result.key}{tag}")
             else:
-                print(f"  @({int(x):>4},{int(y):>4})  {'?':>9}      {qty}{r.result.key} (ไม่มีข้อมูลซื้อขาย)")
+                print(f"  @({int(x):>4},{int(y):>4})  {'?':>14}      {qty}{r.result.key} (ไม่มีข้อมูลซื้อขาย)")
         else:
             mark = "?" if r.result.is_gem else "-"
-            print(f"  @({int(x):>4},{int(y):>4})  {mark:>9}      {r.line.text!r}")
+            print(f"  @({int(x):>4},{int(y):>4})  {mark:>14}      {r.line.text!r}")
 
-    print(f"\nรวมที่ตีราคาได้: {total_div:.4g} divine")
+    print(f"\nรวมที่ตีราคาได้: {fmt_price(total_div)} divine")
     return 0
 
 

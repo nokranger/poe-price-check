@@ -21,6 +21,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from . import __version__
 from .leagues import LeagueIndex, parse_index_state
 from .models import PriceEntry
 from .normalizer import normalize
@@ -64,11 +65,10 @@ UNIQUE_TYPES: tuple[str, ...] = (
 # ทุกหมวดที่ดึง. ลำดับสำคัญ: ชื่อซ้ำข้ามหมวด หมวดที่มาก่อนชนะ (exchange ก่อนยูนีค).
 ALL_TYPES: tuple[str, ...] = EXCHANGE_TYPES + UNIQUE_TYPES
 
-# poe.ninja กรอง bot ด้วย User-Agent/Referer — เลียนแบบ browser ปกติ.
-_USER_AGENT = (
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36"
-)
+# บอกชื่อโปรแกรมตรง ๆ ทุกที่ที่ต่อ (ไม่ปลอมเป็นเบราว์เซอร์) — เจ้าของเว็บจะได้รู้ว่าใครเรียก
+# และติดต่อได้. ลองกับ poe.ninja แล้ว (ธ.ค. 2026) ได้ข้อมูลครบทุกหมวด ไม่ต้องมี Referer.
+USER_AGENT = f"PoePriceCheck/{__version__} (+https://github.com/nokranger/poe-price-check)"
+_HEADERS = {"User-Agent": USER_AGENT, "Accept": "application/json"}
 
 
 class PriceFetchError(RuntimeError):
@@ -76,17 +76,10 @@ class PriceFetchError(RuntimeError):
 
 
 def build_request(league: str, exchange_type: str) -> urllib.request.Request:
-    slug = league.replace(" ", "").lower()
-    type_slug = exchange_type.lower()
     query = urllib.parse.urlencode({"league": league, "type": exchange_type})
     base = ITEM_BASE_URL if exchange_type in UNIQUE_TYPES else BASE_URL
     url = f"{base}?{query}"
-    headers = {
-        "User-Agent": _USER_AGENT,
-        "Referer": f"https://poe.ninja/poe2/economy/{slug}/{type_slug}",
-        "Accept": "application/json",
-    }
-    return urllib.request.Request(url, headers=headers)
+    return urllib.request.Request(url, headers=_HEADERS)
 
 
 def fetch_type(league: str, exchange_type: str, timeout: float = 30.0) -> dict[str, PriceEntry]:
@@ -111,12 +104,7 @@ def fetch_league_index(timeout: float = 10.0) -> LeagueIndex:
     ผู้เรียกรันบน background thread ตอนเปิดโปรแกรม ถ้ามี exception หลุดไป thread จะตาย
     แล้วสถานะบนจอค้างที่ "กำลังดึงราคาครั้งแรก…" ตลอด (บั๊กของ v0.1.8).
     """
-    headers = {
-        "User-Agent": _USER_AGENT,
-        "Referer": "https://poe.ninja/poe2/economy",
-        "Accept": "application/json",
-    }
-    req = urllib.request.Request(LEAGUES_URL, headers=headers)
+    req = urllib.request.Request(LEAGUES_URL, headers=_HEADERS)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             raw = resp.read().decode("utf-8")
@@ -222,8 +210,8 @@ def _entry_converter(core: dict):
         primary_value = float(primary_value)
         return PriceEntry(
             primary_value * divine_per_primary,
-            round(primary_value * exalted_per_primary, 1),
-            round(primary_value * chaos_per_primary, 1),
+            primary_value * exalted_per_primary,  # ไม่ปัด — ของถูกคูณจำนวนกองแล้วต้องยังตรง
+            primary_value * chaos_per_primary,
             icon=icon,
         )
 
