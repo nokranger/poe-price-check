@@ -18,6 +18,9 @@
 
 currency / normal / gem มีบรรทัดชื่อบรรทัดเดียว (= ฐาน). magic มีชื่อเต็มรวม affix บรรทัดเดียว.
 ยูนีค/แรร์ที่ยังไม่ identify มีแค่ฐาน + บรรทัด "Unidentified".
+
+เกมภาษาไทย: หัวข้อเป็นไทย ("ชนิดไอเทม:" / "ความหายาก: ยูนิค"). ชื่อยูนีคกับฐานยังเป็นอังกฤษ
+แต่ currency / rune / เจมหยาบ ฯลฯ เป็นชื่อไทย -> แปลงกลับเป็นอังกฤษด้วย thai_names.py ก่อนไปหาราคา.
 """
 
 from __future__ import annotations
@@ -25,10 +28,19 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from .thai_names import THAI_TO_ENGLISH
+
 SEPARATOR = "--------"
 
-_STACK = re.compile(r"^Stack Size:\s*([\d,.\s]+)/")
-_GEM_LEVEL = re.compile(r"^Level:\s*(\d+)")
+_CLASS = ("Item Class:", "ชนิดไอเทม:")
+_RARITY = ("Rarity:", "ความหายาก:")
+_REQUIRES = ("Requires", "Requirements", "ต้องการ")
+_CORRUPTED = ("Corrupted", "มีมลทิน")
+_THAI_RARITY = {"ธรรมดา": "Normal", "เมจิก": "Magic", "แรร์": "Rare", "ยูนิค": "Unique",
+                "เงินตรา": "Currency", "หิน": "Gem"}
+
+_STACK = re.compile(r"^(?:Stack Size|ขนาดกอง):\s*([\d,.\s]+)/")
+_GEM_LEVEL = re.compile(r"^(?:Level|เลเวล):\s*(\d+)")
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,7 +57,7 @@ class ParsedItem:
 
 def looks_like_item(text: str) -> bool:
     """เช็คถูก ๆ ว่าข้อความใน clipboard น่าจะเป็นไอเทมจากเกม (กันอ่านของอื่นที่ผู้ใช้ก๊อป)."""
-    return text.lstrip().startswith("Item Class:")
+    return text.lstrip().startswith(_CLASS)
 
 
 def _sections(text: str) -> list[list[str]]:
@@ -67,27 +79,31 @@ def parse_item_text(text: str) -> ParsedItem | None:
     item_class = rarity = ""
     names: list[str] = []
     for i, line in enumerate(sections[0]):
-        if line.startswith("Item Class:"):
+        if line.startswith(_CLASS):
             item_class = line.split(":", 1)[1].strip()
-        elif line.startswith("Rarity:"):
+        elif line.startswith(_RARITY):
             rarity = line.split(":", 1)[1].strip()
+            rarity = _THAI_RARITY.get(rarity, rarity)
             names = sections[0][i + 1:]
             break
     if not rarity or not names:
         return None
+    names = [THAI_TO_ENGLISH.get(" ".join(n.split()), n) for n in names]
     name = names[0]
     base = names[1] if len(names) >= 2 else names[0]
 
     stack = 1
     gem_level = None
-    corrupted = unidentified = False
-    is_gem = rarity == "Gem" or "gem" in item_class.lower()
+    corrupted = False
+    # ยูนีคที่ identify แล้วมีสองบรรทัดเสมอ (ชื่อ + ฐาน) — ใช้ได้ทุกภาษา ไม่ต้องรู้คำว่า Unidentified
+    unidentified = rarity == "Unique" and len(names) == 1
+    is_gem = rarity == "Gem" or "gem" in item_class.lower() or "หิน" in item_class
     for section in sections[1:]:
         # ส่วน "Requires"/"Requirements" มี "Level: N" ที่เป็นเลเวลตัวละคร ไม่ใช่เลเวลเจม
-        if section[0].startswith(("Requires", "Requirements")):
+        if section[0].startswith(_REQUIRES):
             continue
         for line in section:
-            if line == "Corrupted":
+            if line in _CORRUPTED:
                 corrupted = True
             elif line == "Unidentified":
                 unidentified = True
