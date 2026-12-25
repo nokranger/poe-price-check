@@ -245,6 +245,12 @@ class App:
             self._showing = True
         elif action == "status":
             self._status(payload)
+        elif action == "refreshed":
+            text, ok = payload
+            self._status(text)
+            win = self._settings_win
+            if win is not None and win.winfo_exists():
+                win.refresh_done(text, ok)
         elif action == "leagues":
             self._leagues = payload
         elif action == "trade":
@@ -413,9 +419,9 @@ class App:
             text = self._refetch_text(snap)
             if switched_from:
                 text = f"ลีก {switched_from} จบแล้ว → เปลี่ยนเป็น {self.repo.league} ให้อัตโนมัติ · {text}"
-            self.queue.put(("status", text))
+            self.queue.put(("refreshed", (text, not snap.failed and snap.item_count > 0)))
         except Exception as exc:
-            self.queue.put(("status", f"ดึงราคาไม่ได้: {exc}"))
+            self.queue.put(("refreshed", (f"ดึงราคาไม่ได้: {exc}", False)))
 
     def _refetch_text(self, snap) -> str:
         """ผลการกดดึงราคาใหม่ ตามจริง: ได้ครบ / ได้บางหมวด / ไม่ได้เลย."""

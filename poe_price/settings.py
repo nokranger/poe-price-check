@@ -155,10 +155,19 @@ def open_settings(parent: tk.Misc, config: AppConfig, on_save, on_refresh=None, 
     ttk.Combobox(frm, textvariable=league_var, width=24, font=f["base"],
                  values=league_values).grid(row=2, column=1, **pad)
     if on_refresh is not None:
-        ttk.Button(frm, text="ดึงราคาใหม่ตอนนี้ (Refresh prices)",
-                   command=lambda: (on_refresh(),
-                                    msg.config(text="กำลังดึงราคาใหม่… (refreshing)", foreground="#2d7d2d"))
-                   ).grid(row=3, column=0, columnspan=2, sticky="w", padx=10, pady=(0, 4))
+        def refresh() -> None:
+            refresh_btn.state(["disabled"])  # กันกดซ้ำระหว่างดึง
+            msg.config(text="กำลังดึงราคาใหม่… (refreshing)", foreground="#777777")
+            on_refresh()
+
+        def refresh_done(text: str, ok: bool) -> None:
+            """App เรียกเมื่อดึงเสร็จ (Tk thread) — ไม่งั้นข้อความ "กำลังดึง…" ค้างเหมือนยังไม่เสร็จ."""
+            refresh_btn.state(["!disabled"])
+            msg.config(text=("✓ " if ok else "") + text, foreground="#2d7d2d" if ok else "#c0392b")
+
+        refresh_btn = ttk.Button(frm, text="ดึงราคาใหม่ตอนนี้ (Refresh prices)", command=refresh)
+        refresh_btn.grid(row=3, column=0, columnspan=2, sticky="w", padx=10, pady=(0, 4))
+        win.refresh_done = refresh_done
 
     # หน่วยเงิน
     row_label(4, "หน่วยเงิน (Currency)")
@@ -209,7 +218,7 @@ def open_settings(parent: tk.Misc, config: AppConfig, on_save, on_refresh=None, 
     ttk.Checkbutton(frm, text="ถามราคาเทรดจริงจาก pathofexile.com ด้วย (ยูนีค, ต่อเน็ตเพิ่ม)",
                     variable=trade_var).grid(row=13, column=0, columnspan=2, sticky="w", padx=10, pady=(2, 6))
 
-    msg = ttk.Label(frm, text="", style="Lbl.TLabel", foreground="#c0392b")
+    msg = ttk.Label(frm, text="", style="Lbl.TLabel", foreground="#c0392b", wraplength=480)
     msg.grid(row=14, column=0, columnspan=2, sticky="w", padx=10)
 
     def save() -> None:

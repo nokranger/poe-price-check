@@ -103,6 +103,31 @@ class RefetchTextTests(unittest.TestCase):
         prices = {str(i): PriceEntry(1, 1) for i in range(count)}
         return app._refetch_text(PriceSnapshot(prices, {}, fetched_at=0.0, failed=failed))
 
+    def refetch(self, **refresh):
+        """รัน _refetch แล้วส่งผลเข้า _handle. คืนหน้าตั้งค่าจำลอง."""
+        app = App.__new__(App)
+        app.config, app.queue, app._no_prices = AppConfig(), queue.Queue(), False
+        app.repo = mock.Mock(types=("Currency", "Runes"), league="L")
+        app.repo.refresh = mock.Mock(**refresh)
+        app._sync_leagues, app._status, app._settings_win = (lambda: None), mock.Mock(), mock.Mock()
+        app._refetch()
+        app._handle(*app.queue.get_nowait())
+        app._status.assert_called_once()
+        return app._settings_win
+
+    def test_settings_window_is_told_when_refresh_finishes(self):
+        entry = PriceEntry(1.0, 1.0, 1.0)
+        for failed, want in (((), True), (("Runes",), False)):
+            with self.subTest(failed=failed):
+                snap = PriceSnapshot({"orb": entry}, {}, fetched_at=0.0, failed=failed)
+                (_text, ok), _ = self.refetch(return_value=snap).refresh_done.call_args
+                self.assertEqual(ok, want)
+
+    def test_settings_window_is_told_when_refresh_breaks(self):
+        (text, ok), _ = self.refetch(side_effect=RuntimeError("boom")).refresh_done.call_args
+        self.assertIn("boom", text)
+        self.assertFalse(ok)
+
     def test_reports_what_really_happened(self):
         self.assertIn("ดึงราคาใหม่แล้ว", self.text(3, ()))
         self.assertIn("พลาด 1 หมวด", self.text(3, ("A",)))
