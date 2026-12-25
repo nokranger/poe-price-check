@@ -21,7 +21,7 @@ py -m poe_price.scan                       # capture screen -> OCR -> prices in 
 
 Build (.exe): double-click `build.bat` (onefile) or `build-onedir.bat` (onedir + zip + SHA256 — flagged far less by antivirus). Requires Python 3.13 on Windows 10/11.
 
-CI: `.github/workflows/test.yml` runs the tests on pushes to main and on every PR. Its stdout is not UTF-8, so a `print` of Thai text reached from a test raises `UnicodeEncodeError` — keep log prints that tests can reach in ASCII. Actions are pinned to commit SHAs and PyInstaller in `requirements-build.txt`; bump those deliberately.
+CI: there is no workflow for pushes or PRs, by the owner's choice — run the tests locally and read outside PRs before merging. Only `.github/workflows/release.yml` runs the tests, before it builds a release. Its stdout is not UTF-8, so a `print` of Thai text reached from a test raises `UnicodeEncodeError` — keep log prints that tests can reach in ASCII. Actions are pinned to commit SHAs and PyInstaller in `requirements-build.txt`; bump those deliberately.
 
 Release: bump `__version__` in `poe_price/__init__.py`, update `.github/whats-new.md` (this version's changelog section, replacing the previous one), commit, then push a `v*` tag — `.github/workflows/release.yml` checks the tag equals `v` + `__version__`, tests, builds (onedir), zips, attests provenance, and publishes the GitHub Release using `.github/release-template.md` as the body. The onedir package ships a second copy of the exe named `Settings - PoE Price Check.exe`; `app._is_settings_exe` goes by file name. If PyInstaller flags or that copy step change, update BOTH `build-onedir.bat` and the workflow.
 
