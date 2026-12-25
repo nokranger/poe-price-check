@@ -281,6 +281,11 @@ prefix (≥10 ตัว) → fuzzy Levenshtein (>0.84) + แก้ OCR อ่า
 
 # เครดิต & ข้อมูลราคา (Credits)
 
+**ผู้ร่วมพัฒนา** — ขอบคุณที่ช่วยเขียนโค้ดให้โปรแกรมนี้ 🙏
+
+- [Sup-Film](https://github.com/Sup-Film) — F7 เร็วขึ้นหลายเท่า, แก้ราคาผิดลีก, อ่าน clipboard เฉพาะในเกม ([#1](https://github.com/nokranger/poe-price-check/pull/1), [#2](https://github.com/nokranger/poe-price-check/pull/2), [#3](https://github.com/nokranger/poe-price-check/pull/3))
+- [KEWI-hub](https://github.com/KEWI-hub) — ซ่อน overlay ตอนไม่ใช้, กันปุ่มลัดตาย, ราคาไม่ถูกปัดเป็น 0, ลดการใช้เครื่อง ([#4](https://github.com/nokranger/poe-price-check/pull/4))
+
 ข้อมูลราคาทั้งหมดมาจาก **[poe.ninja](https://poe.ninja/poe2)** — ขอบคุณที่ทำข้อมูลเศรษฐกิจ
 PoE2 ให้ชุมชนใช้ฟรี 🙏 โปรแกรมนี้ดึงข้อมูลแบบ **เบามือ** (cache + รีเฟรชทุก 30 นาที,
 อ่านอย่างเดียว ไม่ redistribute) โปรแกรมนี้ไม่ได้สังกัด poe.ninja หรือ Grinding Gear Games

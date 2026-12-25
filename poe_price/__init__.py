@@ -7,7 +7,7 @@
 ไม่มี dependency ภายนอก — ใช้ standard library ของ Python ล้วน.
 """
 
-__version__ = "0.1.13"  # ต้องอยู่ก่อน import ข้างล่าง (client.py ใช้ทำ User-Agent)
+__version__ = "0.1.14"  # ต้องอยู่ก่อน import ข้างล่าง (client.py ใช้ทำ User-Agent)
 
 from .matcher import MatchResult, resolve
 from .models import PriceEntry, PriceSnapshot
