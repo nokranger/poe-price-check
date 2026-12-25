@@ -15,6 +15,7 @@ _user32 = ctypes.windll.user32
 _gdi32 = ctypes.windll.gdi32
 
 _SRCCOPY = 0x00CC0020
+_GAME_CLASS = "POEWindowClass"  # ชื่อ class หน้าต่างของ client PoE
 _DIB_RGB_COLORS = 0
 _BI_RGB = 0
 
@@ -61,6 +62,7 @@ _user32.GetDC.argtypes = [wintypes.HWND]
 _user32.ReleaseDC.argtypes = [wintypes.HWND, wintypes.HDC]
 _user32.GetSystemMetrics.argtypes = [ctypes.c_int]
 _user32.GetForegroundWindow.restype = wintypes.HWND
+_user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
 _user32.GetClientRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
 _user32.ClientToScreen.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.POINT)]
 
@@ -147,6 +149,14 @@ def foreground_window_rect() -> tuple[int, int, int, int] | None:
             or rect.right <= 0 or rect.bottom <= 0):
         return None
     return origin.x, origin.y, rect.right, rect.bottom
+
+
+def game_in_foreground() -> bool:
+    """หน้าต่างหน้าสุดคือเกมไหม. ดูจากชื่อ class ของหน้าต่าง ไม่ใช่ชื่อหน้าต่าง
+    (แท็บเบราว์เซอร์มีคำว่า "Path of Exile 2" ในชื่อได้) และไม่ได้เปิดโปรเซสเกม."""
+    hwnd = _user32.GetForegroundWindow()
+    name = ctypes.create_unicode_buffer(64)
+    return bool(hwnd and _user32.GetClassNameW(hwnd, name, len(name))) and name.value == _GAME_CLASS
 
 
 def capture_screen() -> Capture:
