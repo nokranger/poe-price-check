@@ -14,6 +14,7 @@ from .leagues import DEFAULT_LEAGUE
 
 APP_NAME = "PoePriceHelper"
 AUTO_HIDE_CHOICES = (0, 10, 20, 30, 60)  # วินาที; 0 = ไม่หายเอง
+REFRESH_CHOICES = (10, 15, 30, 60)       # นาที; ถี่กว่านี้เกรงใจ poe.ninja (คนใช้หลายร้อยเครื่อง)
 
 
 def data_dir() -> str:
@@ -43,6 +44,7 @@ class AppConfig:
     icon_key: str = "F7"                # จำรูปไอคอนในตาราง (Ritual / กระเป๋า / stash)
     settings_key: str = "F8"            # เปิดหน้าตั้งค่า (F8 ชนปุ่มถ่ายภาพหน้าจอของเกม -> ให้เปลี่ยนได้)
     auto_hide: int = 30                 # ราคาจาก F9/F7 หายเองกี่วินาที (0 = ค้างจนกดปุ่มซ้ำ)
+    refresh_minutes: int = 30           # ดึงราคาใหม่ทุกกี่นาที (REFRESH_CHOICES)
     # โหมด Ctrl+C: ผู้เล่นกด Ctrl+C บนไอเทมเอง -> ขึ้นราคาข้างเมาส์ (อ่าน clipboard อย่างเดียว)
     clipboard_mode: bool = True
     # ถามราคาเทรดจริงจาก pathofexile.com (ยูนีค, โหมด Ctrl+C) — ต่อเน็ตเพิ่มอีกที่ จึงปิดไว้ก่อน
@@ -53,34 +55,61 @@ class AppConfig:
         data = asdict(self)
         if self.region is not None:
             data["region"] = list(self.region)
-        with open(path, "w", encoding="utf-8") as f:
+        # เขียนไฟล์ชั่วคราวให้เสร็จก่อนค่อยสลับ — ถูกฆ่ากลางทาง ไฟล์เดิมต้องไม่ขาดครึ่ง
+        temp = path + ".tmp"
+        with open(temp, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=2)
+        os.replace(temp, path)
 
     @classmethod
     def load(cls, path: str | None = None) -> "AppConfig":
+        """อ่าน config. ไฟล์เสีย -> ค่าเริ่มต้นทั้งหมด; ค่าไหนเพี้ยน -> ค่าเริ่มต้นเฉพาะค่านั้น."""
         path = path or config_path()
         if not os.path.exists(path):
             return cls()
         try:
             with open(path, encoding="utf-8") as f:
                 data = json.load(f)
-        except (OSError, json.JSONDecodeError):
+        except (OSError, ValueError):  # ValueError = JSON เสีย หรือไม่ใช่ utf-8
             return cls()
+        if not isinstance(data, dict):
+            return cls()
+        default = cls()
+
+        def text(name: str) -> str:
+            value = data.get(name)
+            return value if isinstance(value, str) and value.strip() else getattr(default, name)
+
+        def number(name: str, kind=int):
+            try:
+                return kind(data[name])
+            except (KeyError, TypeError, ValueError, OverflowError):
+                return getattr(default, name)
+
+        def flag(name: str) -> bool:
+            value = data.get(name)
+            return value if isinstance(value, bool) else getattr(default, name)
+
         region = data.get("region")
+        if not (isinstance(region, list) and len(region) == 4 and all(isinstance(n, int) for n in region)):
+            region = None
+        currency = text("currency")
+        refresh = number("refresh_minutes")
         cfg = cls(
-            league=data.get("league", DEFAULT_LEAGUE),
+            league=text("league"),
             region=tuple(region) if region else None,
-            scan_interval=float(data.get("scan_interval", 1.0)),
-            currency=data.get("currency", "divine"),
-            show_unmatched=bool(data.get("show_unmatched", False)),
-            window_alpha=int(data.get("window_alpha", 190)),
-            toggle_key=data.get("toggle_key", "F9"),
-            currency_key=data.get("currency_key", "F6"),
-            icon_key=data.get("icon_key", "F7"),
-            settings_key=data.get("settings_key", "F8"),
-            auto_hide=max(0, int(data.get("auto_hide", 30))),
-            clipboard_mode=bool(data.get("clipboard_mode", True)),
-            trade_enabled=bool(data.get("trade_enabled", False)),
+            scan_interval=number("scan_interval", float),
+            currency=currency if currency in ("divine", "exalted", "chaos") else default.currency,
+            show_unmatched=flag("show_unmatched"),
+            window_alpha=number("window_alpha"),
+            toggle_key=text("toggle_key"),
+            currency_key=text("currency_key"),
+            icon_key=text("icon_key"),
+            settings_key=text("settings_key"),
+            auto_hide=max(0, number("auto_hide")),
+            refresh_minutes=refresh if refresh in REFRESH_CHOICES else default.refresh_minutes,
+            clipboard_mode=flag("clipboard_mode"),
+            trade_enabled=flag("trade_enabled"),
         )
         # ผู้ใช้เดิมอาจตั้ง F7 เป็นปุ่มอื่นไว้ก่อนมีโหมดจำรูป -> ย้ายปุ่มจำรูปไปปุ่มที่ว่าง
         used = (cfg.toggle_key, cfg.currency_key, cfg.settings_key)

@@ -106,7 +106,7 @@ py run.py --selftest        # ต้องขึ้น "SELFTEST OK"
 ได้ไฟล์ `dist\PoE Price Check.exe`
 
 ```bash
-py -m pip install pyinstaller
+py -m pip install -r requirements-build.txt
 py -m PyInstaller --onefile --windowed --name "PoE Price Check" ^
   --add-data "img;img" --collect-all winrt --collect-submodules poe_price run.py
 ```
@@ -169,11 +169,11 @@ py -m PyInstaller --onefile --windowed --name "PoE Price Check" ^
 ถ้าถามถี่เกิน GGG จะให้พักสักครู่ — โปรแกรมบอกบนป้ายว่าต้องรอกี่วินาที
 
 **ราคา (cache):** ดึงอัตโนมัติตั้งแต่ **เปิดโปรแกรม** — รอ status มุมซ้ายบนขึ้น
-**"พร้อม! ได้ราคา N รายการ"** สักครู่ (ครั้งแรกใช้เวลานิดนึง) จากนั้นรีเฟรชเองทุก 30 นาที
+**"พร้อม! ได้ราคา N รายการ"** สักครู่ (ครั้งแรกใช้เวลานิดนึง) จากนั้นรีเฟรชเองทุก 30 นาที (ปรับเป็น 10 / 15 / 60 นาทีได้ในหน้าตั้งค่า F8)
 → **ปกติไม่ต้องกด refresh เอง**
 
 ต้องกด refresh เองเฉพาะตอน: status ขึ้น **"ดึงราคาไม่ได้"** (เน็ตมีปัญหาตอนเปิด) หรืออยาก
-ได้ราคาล่าสุดทันทีไม่รอ 30 นาที → กด **F8 → "ดึงราคาใหม่ตอนนี้"** → กด F9 อ่านใหม่
+ได้ราคาล่าสุดทันทีไม่ต้องรอรอบรีเฟรช → กด **F8 → "ดึงราคาใหม่ตอนนี้"** → กด F9 อ่านใหม่
 
 **ลีก: เปลี่ยนให้เองอัตโนมัติ** — ตอนเปิดโปรแกรม (และตอนกด "ดึงราคาใหม่ตอนนี้") ถ้าลีกที่ตั้งไว้
 จบไปแล้ว โปรแกรมจะย้ายไปลีกปัจจุบันให้เอง **softcore ไป softcore, HC ไป HC** และบอกบนจอว่าย้ายจากไหนไปไหน
@@ -214,7 +214,7 @@ poe_price/
   client.py      ยิง poe.ninja PoE2 exchange API + parse JSON
   leagues.py     รายชื่อลีก + ย้ายลีกอัตโนมัติเมื่อลีกที่ตั้งไว้จบแล้ว
   matcher.py     fuzzy matching: gem -> exact -> prefix -> fuzzy (Levenshtein)
-  repository.py  cache + auto-refresh 30 นาที + ค้นราคา (get / match)
+  repository.py  cache + auto-refresh (ดีฟอลต์ 30 นาที) + ค้นราคา (get / match)
   capture.py     จับภาพหน้าจอด้วย ctypes ล้วน
   ocr/           อ่านข้อความจากภาพ (pluggable engine: base.py + windows_ocr.py)
   scan.py        รวม capture + OCR + match
@@ -268,6 +268,14 @@ py -m unittest discover -s tests -v
 เยอะสุด; ชื่อชนกับ exchange ให้ exchange ชนะ). ราคาแปลงเป็น divine /
 exalted / chaos ผ่าน `core.rates`. การจับคู่ชื่อ: gem (ปักหมุดชนิด+เลเวล) → exact →
 prefix (≥10 ตัว) → fuzzy Levenshtein (>0.84) + แก้ OCR อ่านเลขเพี้ยน (1↔l/I) ใน parse_quantity
+
+## การใช้ทรัพยากร
+
+- **ไม่มีราคาโชว์ = ซ่อนหน้าต่าง overlay** — ไม่ให้ Windows ต้องผสมภาพทับเกมทุกเฟรม (GPU).
+  ข้อความสถานะมุมซ้ายบนจึงหายเองใน 10-30 วินาที (โปรแกรมยังทำงานอยู่ กดปุ่มได้ตามปกติ)
+- **ลำดับความสำคัญต่ำกว่าปกติ** — แย่ง CPU กันเมื่อไหร่ เกมได้ก่อน
+- **สแกนเฉพาะตอนกดปุ่ม** ไม่มีการจับภาพ/OCR วนเบื้องหลัง
+- คลังไอคอนของ F7 (~40 MB) ถูกทิ้งเมื่อไม่ได้กด F7 นาน 3 นาที
 
 ---
 

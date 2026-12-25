@@ -30,6 +30,7 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 
+from .client import USER_AGENT
 from .models import PriceSnapshot
 from .normalizer import normalize
 
@@ -41,12 +42,6 @@ STATIC_URL = TRADE_HOST + "/api/trade2/data/static"
 SAMPLE_SIZE = 10           # fetch ได้สูงสุด 10 ชิ้นต่อครั้งอยู่แล้ว
 CACHE_SECONDS = 10 * 60
 MAX_WAIT_SECONDS = 5.0     # ติด limit นานกว่านี้ -> แจ้งผู้ใช้แทนการค้างรอ
-
-
-def _user_agent() -> str:
-    from . import __version__
-
-    return f"PoePriceCheck/{__version__} (+https://github.com/nokranger/poe-price-check)"
 
 
 class TradeError(RuntimeError):
@@ -160,7 +155,7 @@ def _triples(value: str | None) -> list[tuple[int, int, int]]:
 
 def _default_http(method: str, url: str, body: bytes | None, timeout: float):
     """คืน (status, headers ตัวพิมพ์เล็ก, bytes). HTTP error ก็คืน status ไม่ raise."""
-    headers = {"User-Agent": _user_agent(), "Accept": "application/json"}
+    headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
     if body is not None:
         headers["Content-Type"] = "application/json"
     req = urllib.request.Request(url, data=body, headers=headers, method=method)

@@ -8,6 +8,8 @@
 - **โอเพนซอร์สทั้งหมด** — โค้ดทุกบรรทัดอ่านได้ ไม่มีไฟล์ที่ถูก obfuscate/เข้ารหัส
 - **ไม่มี telemetry / ไม่เก็บข้อมูลผู้ใช้** — ไม่ส่งข้อมูลใด ๆ ออกนอกเครื่อง
 - **ต่อเน็ตแค่ `poe.ninja` ผ่าน HTTPS** เพื่อดึงราคา (ตรวจได้ที่ [`client.py`](poe_price/client.py))
+- **บอกชื่อโปรแกรมตรง ๆ ทุกที่ที่ต่อ** — User-Agent คือ `PoePriceCheck/<เวอร์ชัน>` + ลิงก์ repo นี้
+  ไม่ปลอมเป็นเบราว์เซอร์ และไม่มีข้อมูลเครื่อง/ผู้ใช้
 - **เฉพาะเมื่อกดปุ่มจำรูป (F7):** โหลดรูปไอคอนไอเทมจาก `assets.poe.ninja` และ `web.poecdn.com`
   (เซิร์ฟเวอร์รูปของ GGG) เก็บไว้ในเครื่อง (~16 MB ที่ `%LOCALAPPDATA%\PoePriceHelper\icons`) —
   โหลดครั้งแรกครั้งเดียว จากนั้นเฉพาะรูปใหม่ · รับเฉพาะ HTTPS จากสองที่นี้ ไม่ตาม redirect ·
@@ -23,7 +25,8 @@
   ไม่มี `eval`/`exec` ของข้อมูลจากเน็ต, ไม่เรียก process ภายนอก
 - **dependency น้อยและตรวจสอบได้:**
   - price core + จับภาพหน้าจอ = **ไม่มี dependency เลย** (Python standard library + ctypes)
-  - OCR = ใช้ `winrt-*` ซึ่งเป็น **binding ทางการของ Microsoft** เรียก OCR ที่มากับ Windows
+  - OCR = ใช้ `winrt-*` ซึ่งเป็น binding **โอเพนซอร์สของโปรเจกต์ [PyWinRT](https://github.com/pywinrt/pywinrt)** (ชุมชนดูแล
+    ไม่ใช่ของ Microsoft) เรียก OCR ที่มากับ Windows — ล็อกเวอร์ชันไว้ใน `requirements.txt`
   - GUI = `tkinter` (มากับ Python)
 - **ถ้าจะให้ชัวร์ที่สุด:** รันจากซอร์สเอง (`py -m poe_price.app`) แทนการรับ .exe จากคนอื่น
   หรือ build .exe เองจากซอร์สที่อ่านแล้ว

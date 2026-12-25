@@ -20,7 +20,7 @@ def make_app(league):
     app.overlay = mock.Mock()
     app._status = lambda text: None
     app._settings_event = app._hide_timer = app._popup = app._icon_rows = None
-    app._running = False
+    app._running = True
     app._showing = True  # มีราคาโชว์อยู่บนจอ
     return app
 

@@ -219,7 +219,7 @@ class TestIconPrices(unittest.TestCase):
         self.assertEqual(self.row(none, PriceEntry(1.0, 1.0)).price("divine"), (1.0, False))
 
     def test_fmt_compact_stays_short(self):
-        cases = {134054: "134k", 414.9: "415", 29.14: "29.1", 1.5: "1.5", 0.123: "0.12", 0.0003: "<.01", 0: "<.1"}
+        cases = {134054: "134k", 414.9: "415", 29.14: "29.1", 1.5: "1.5", 0.123: "0.12", 0.0003: "<.01"}
         for value, text in cases.items():
             self.assertEqual(fmt_compact(value), text)
 

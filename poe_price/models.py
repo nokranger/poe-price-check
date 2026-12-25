@@ -47,6 +47,7 @@ class PriceSnapshot:
     keys_by_length: dict[int, list[str]]
     fetched_at: float | None = None
     variants: dict[str, PriceEntry] = field(default_factory=dict)
+    failed: tuple[str, ...] = ()  # หมวดที่ดึงรอบล่าสุดไม่สำเร็จ (ราคาหมวดนั้นเป็นของเดิม/ไม่มี)
 
     @property
     def item_count(self) -> int:

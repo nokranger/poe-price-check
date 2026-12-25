@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import Decimal
 
 from .client import variant_key
 from .item_text import ParsedItem
@@ -49,11 +50,11 @@ def entry_value(entry: PriceEntry, unit: str) -> float:
 
 
 def fmt_price(value: float) -> str:
-    """ตัวเลขราคาบนป้าย: ค่าน้อยคง 4 หลักสำคัญ (0.0031 / 25.3), ค่ามากใส่คอมมา (134,054)
-    — กัน "{:.4g}" ออกมาเป็น 1.341e+05 ที่คนอ่านไม่ออก."""
+    """ตัวเลขราคาบนป้าย: 4 หลักสำคัญ (0.0031 / 25.3), ค่ามากใส่คอมมา (134,054),
+    ไม่มีเลขแบบ 1e+05 / 6.7e-05 ที่คนอ่านไม่ออก. ปัดแค่ตอนโชว์ — ตัวราคาเก็บละเอียดไว้คูณจำนวน."""
     if abs(value) >= 1000:
         return f"{value:,.0f}"
-    return f"{value:.4g}"
+    return f"{Decimal(f'{value:.4g}'):f}"
 
 
 def divine_to(unit: str, divine: float, snapshot: PriceSnapshot) -> float:

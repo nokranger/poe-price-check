@@ -173,5 +173,13 @@ class TestBuildRequest(unittest.TestCase):
         self.assertEqual(set(ALL_TYPES), set(EXCHANGE_TYPES) | set(UNIQUE_TYPES))
 
 
+class TestIdentity(unittest.TestCase):
+    def test_requests_name_the_program_not_a_browser(self):
+        for kind in ("Currency", "UniqueWeapons"):
+            headers = build_request("Standard", kind).headers
+            self.assertTrue(headers["User-agent"].startswith("PoePriceCheck/"))
+            self.assertNotIn("Referer", headers)
+
+
 if __name__ == "__main__":
     unittest.main()

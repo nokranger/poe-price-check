@@ -34,7 +34,6 @@ class IconRow:
         if not values:
             return None
         low, high = min(values), max(values)
-        # exalted/chaos ปัดเศษไว้ 1 ตำแหน่ง — เทียบความต่างด้วย divine ซึ่งละเอียดกว่า
         divine = [e.divine_value for e in self.entries if e.has_market_data]
         same = max(divine) <= min(divine) * SAME_PRICE or low == high
         return low, same and len(values) == len(self.entries)
@@ -51,15 +50,14 @@ def icon_index(snapshot: PriceSnapshot) -> dict[str, dict[str, PriceEntry]]:
 
 
 def fmt_compact(value: float) -> str:
-    """ราคาแบบสั้น ให้พอดีช่องเดียวในตาราง."""
+    """ราคาแบบสั้น ให้พอดีช่องเดียวในตาราง (ที่แคบ — ดูเลขละเอียดกว่านี้ด้วย Ctrl+C)."""
     if value >= 10_000:
         return f"{value / 1000:.0f}k"
     if value >= 100:
         return f"{value:.0f}"
     if value >= 0.01:
         return f"{value:.3g}" if value >= 1 else f"{value:.2g}"
-    # exalted/chaos ถูกปัดเหลือทศนิยม 1 ตำแหน่ง -> 0 แปลว่า "น้อยกว่า 0.1" ไม่ใช่ฟรี
-    return "<.01" if value > 0 else "<.1"
+    return "<.01"
 
 
 def crop(cap: Capture, left: int, top: int, width: int, height: int) -> Capture:

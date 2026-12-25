@@ -38,6 +38,10 @@ _VK_F8 = 0x77
 _CURRENCIES = ("divine", "exalted", "chaos")
 
 _POPUP_SECONDS = 15  # ป้าย Ctrl+C หายเองใน
+_STATUS_SECONDS = 10  # ข้อความสถานะหายเองใน (จอว่าง = ซ่อนหน้าต่าง overlay ไม่กิน GPU)
+_NOTICE_SECONDS = 30  # ข้อความที่ผู้ใช้ต้องได้เห็น (พร้อม / คำเตือน / เปลี่ยนลีก) — เผื่อเวลาสลับจอเข้าเกม
+_NOTICES = ("พร้อม!", "⚠", "ลีก ")
+_ICON_KEEP_SECONDS = 180  # ไม่ได้กดจำรูปนานเท่านี้ = คืน RAM ของคลังไอคอน (~40 MB, โหลดใหม่ <1 วิ)
 
 
 class App:
@@ -59,7 +63,9 @@ class App:
         self._busy = False          # กำลังสแกนอยู่ (กันกดซ้อน)
         self._last_rows = None       # ผลสแกนล่าสุด (re-render ตอนสลับหน่วยเงินโดยไม่ต้องสแกนใหม่)
         self._icon_rows = None       # ผลจำรูปล่าสุดที่โชว์อยู่ (None = ไม่ได้โชว์)
-        self._icon_store = None      # IconStore (สร้างตอนกดปุ่มจำรูปครั้งแรก)
+        self._icon_store = None      # IconStore (สร้างตอนกดปุ่มจำรูป, ทิ้งเมื่อไม่ได้ใช้สักพัก)
+        self._icon_timer = None      # after-id ของการทิ้ง _icon_store
+        self._status_timer = None    # after-id ของการซ่อนข้อความสถานะ
         self._leagues: list[str] | None = None  # รายชื่อลีกจาก poe.ninja (None = ยังดึงไม่ได้ -> ใช้ fallback)
         # โหมด Ctrl+C: เลขลำดับ clipboard ล่าสุด (None = ยังไม่เริ่ม -> ไม่ตีราคาของที่ค้างอยู่ก่อนเปิด)
         self._clip_seq: int | None = None
@@ -69,6 +75,7 @@ class App:
         self._settings_event = None       # สัญญาณจากการเปิดโปรแกรมซ้ำ = ขอเปิดหน้าตั้งค่า
         self._hide_timer = None           # after-id ของการซ่อนอัตโนมัติ (ใช้ร่วมกันทุกโหมด)
         self._trade = None                # TradeClient (สร้างตอนใช้ครั้งแรก)
+        self._no_prices = False           # บอกผู้ใช้ไปแล้วว่าดึงราคาไม่ได้ -> ได้เมื่อไหร่ต้องบอกอีกที
         # repo.league อาจถูก worker (_sync_leagues) เปลี่ยนตอนย้ายลีกอัตโนมัติ — ส่วน config
         # ต้องแก้/บันทึกบน Tk thread เท่านั้น ผ่าน queue ("league_switched")
 
@@ -76,6 +83,7 @@ class App:
 
     def run(self, open_settings: bool = False) -> None:
         self._start_hotkeys()
+        self.repo.on_update(self._on_prices)
         # ดึงราคาครั้งแรกแบบ background (ไม่บล็อกหน้าจอ) + บอกสถานะจริงว่าได้/ไม่ได้
         # เดิมดึงแบบบล็อกก่อนเปิดจอ + ขึ้น "พร้อม" เสมอ ทำให้ถ้าดึงพลาดผู้ใช้ไม่รู้ ต้องไปกด refresh เอง
         self._status(f"กำลังดึงราคาครั้งแรก ({self.config.league})… รอสักครู่")
@@ -87,14 +95,21 @@ class App:
         self.overlay.root.mainloop()
 
     def _initial_fetch(self) -> None:
-        """เช็คลีก (ย้ายให้ถ้าลีกเดิมจบแล้ว) -> ดึงราคาครั้งแรก + ตั้ง auto-refresh ทุก 30 นาที.
+        """เช็คลีก (ย้ายให้ถ้าลีกเดิมจบแล้ว) -> ดึงราคาครั้งแรก + ตั้ง auto-refresh ตามรอบใน config.
         ต้องโพสต์สถานะสุดท้ายเสมอ ไม่งั้นจอค้างที่ "กำลังดึงราคาครั้งแรก…"."""
         switched_from = self._sync_leagues()
         try:
-            self.repo.start_auto_refresh()
+            self.repo.start_auto_refresh(self.config.refresh_minutes * 60)
         except Exception as exc:
             print(f"[initial fetch] {exc!r}")
+        self._no_prices = self.repo.item_count == 0
         self.queue.put(("status", self._ready_text(switched_from)))
+
+    def _on_prices(self, _snapshot) -> None:
+        """รอบก่อนดึงไม่ได้ แล้วลองใหม่เองจนได้ -> เปลี่ยนสถานะบนจอ (รันบน background thread)."""
+        if self._no_prices and self.repo.item_count > 0:
+            self._no_prices = False
+            self.queue.put(("status", self._ready_text(None)))
 
     def _sync_leagues(self) -> str | None:
         """ดึงรายชื่อลีกไปเติมดรอปดาวน์ + ถ้าลีกที่ตั้งไว้จบแล้ว ย้ายไปลีกปัจจุบันประเภทเดียวกัน.
@@ -123,7 +138,8 @@ class App:
             text = (f"พร้อม! ได้ราคา {n} รายการ (ลีก {league}) — {c.toggle_key} แสดง/ซ่อน · "
                     f"{c.currency_key} หน่วยเงิน · {c.settings_key} ตั้งค่า")
         else:
-            text = f"ดึงราคาลีก {league} ไม่ได้ (เช็คเน็ต/ชื่อลีก) — กด {c.settings_key} → 'ดึงราคาใหม่ตอนนี้'"
+            text = (f"⚠ ดึงราคาลีก {league} ไม่ได้ (เช็คเน็ต/ชื่อลีก) — จะลองใหม่ให้เอง "
+                    f"หรือกด {c.settings_key} → 'ดึงราคาใหม่ตอนนี้'")
         if switched_from:
             text = f"ลีก {switched_from} จบแล้ว → เปลี่ยนเป็น {league} ให้อัตโนมัติ · {text}"
         # ต้องพ่วงคำเตือนปุ่มไว้ด้วย ไม่งั้น "พร้อม!" ทับคำเตือนหายไปก่อนผู้ใช้ทันเห็น
@@ -185,53 +201,72 @@ class App:
     # ---- queue pump (รันบน Tk thread) -------------------------------------
 
     def _poll(self) -> None:
+        """อ่าน queue ทุก 50ms. พังแล้วต้องไม่หยุดวน — ปุ่มลัดทุกปุ่มรวมถึง Ctrl+Alt+Q เข้าทางนี้."""
         try:
-            while True:
-                action, payload = self.queue.get_nowait()
-                if action == "toggle":
-                    self._toggle()
-                elif action == "icons":
-                    self._toggle_icons()
-                elif action == "show_icons":
-                    self._busy = False
-                    self._show_icons(*payload)
-                elif action == "currency":
-                    self._cycle_currency()
-                elif action == "settings":
-                    self._open_settings()
-                elif action == "quit":
-                    self.stop()
-                    return
-                elif action == "show":
-                    # ผลสแกนกลับมาแล้ว — วาดค้างไว้ (one-shot ไม่วน = ไม่กะพริบเลย)
-                    self._busy = False
-                    self._popup = None
-                    self._icon_rows = None
-                    self._last_rows = payload
-                    self._render_rows()
-                    self._showing = True
-                elif action == "status":
-                    self._status(payload)
-                elif action == "leagues":
-                    self._leagues = payload
-                elif action == "trade":
-                    token, result = payload
-                    if self._popup is not None and token == self._popup_token:
-                        self._popup["trade"] = result
-                        self._render_popup()
-                elif action == "league_switched":
-                    old, new = payload
-                    if self._showing:
-                        self._hide_all()  # ราคาที่โชว์อยู่เป็นของลีกเก่า
-                    if self.config.league == old:  # ผู้ใช้ไม่ได้เปลี่ยนลีกเองระหว่างนั้น
-                        self.config.league = new
-                        self.config.save()
-        except queue.Empty:
-            pass
-        if _settings_requested(self._settings_event):
+            while self._running:
+                try:
+                    action, payload = self.queue.get_nowait()
+                except queue.Empty:
+                    break
+                try:
+                    self._handle(action, payload)
+                except Exception as exc:
+                    print(f"[poll] {action}: {exc!r}")
+            if self._running and _settings_requested(self._settings_event):
+                self._open_settings()
+        except Exception as exc:
+            print(f"[poll] {exc!r}")
+        finally:
+            if self._running:
+                self.overlay.root.after(50, self._poll)
+
+    def _handle(self, action: str, payload) -> None:
+        if action == "toggle":
+            self._toggle()
+        elif action == "icons":
+            self._toggle_icons()
+        elif action == "show_icons":
+            self._busy = False
+            self._release_icons_later()
+            self._show_icons(*payload)
+        elif action == "currency":
+            self._cycle_currency()
+        elif action == "settings":
             self._open_settings()
-        if self._running:
-            self.overlay.root.after(50, self._poll)
+        elif action == "quit":
+            self.stop()
+        elif action == "show":
+            # ผลสแกนกลับมาแล้ว — วาดค้างไว้ (one-shot ไม่วน = ไม่กะพริบเลย)
+            self._busy = False
+            self._popup = None
+            self._icon_rows = None
+            self._last_rows = payload
+            self._render_rows()
+            self._showing = True
+        elif action == "status":
+            self._status(payload)
+        elif action == "leagues":
+            self._leagues = payload
+        elif action == "trade":
+            token, result = payload
+            if self._popup is not None and token == self._popup_token:
+                self._popup["trade"] = result
+                self._render_popup()
+        elif action == "league_switched":
+            old, new = payload
+            if self._showing:
+                self._hide_all()  # ราคาที่โชว์อยู่เป็นของลีกเก่า
+            if self.config.league == old:  # ผู้ใช้ไม่ได้เปลี่ยนลีกเองระหว่างนั้น
+                self.config.league = new
+                self._save_config()
+
+    def _save_config(self) -> None:
+        """บันทึก config. เขียนไฟล์ไม่ได้ก็ใช้ค่าใหม่ต่อไปในรอบนี้ได้ แค่บอกผู้ใช้."""
+        try:
+            self.config.save()
+        except OSError as exc:
+            print(f"[config] {exc!r}")
+            self.queue.put(("status", f"⚠ บันทึกการตั้งค่าลงไฟล์ไม่ได้: {exc}"))
 
     # ---- actions -----------------------------------------------------------
 
@@ -263,6 +298,19 @@ class App:
         self.overlay.root.after(80, lambda: threading.Thread(
             target=self._icon_scan_once, daemon=True).start())
 
+    def _release_icons_later(self) -> None:
+        """นับเวลาทิ้งคลังไอคอนใหม่ทุกครั้งที่จำรูปเสร็จ."""
+        if self._icon_timer is not None:
+            self.overlay.root.after_cancel(self._icon_timer)
+        self._icon_timer = self.overlay.root.after(_ICON_KEEP_SECONDS * 1000, self._release_icons)
+
+    def _release_icons(self) -> None:
+        self._icon_timer = None
+        if self._busy:
+            self._release_icons_later()
+        else:
+            self._icon_store = None
+
     def _hide_all(self) -> None:
         """ล้างป้ายทุกแบบออกจากจอ + ยกเลิกตัวจับเวลา."""
         self._cancel_hide()
@@ -289,7 +337,7 @@ class App:
     def _cycle_currency(self) -> None:
         cur = self.config.currency if self.config.currency in _CURRENCIES else "divine"
         self.config.currency = _CURRENCIES[(_CURRENCIES.index(cur) + 1) % len(_CURRENCIES)]
-        self.config.save()
+        self._save_config()
         if self._popup is not None:
             self._render_popup()
         elif self._icon_rows is not None:
@@ -327,10 +375,12 @@ class App:
         c.settings_key = new["settings_key"]
         c.window_alpha = new["window_alpha"]
         c.auto_hide = new["auto_hide"]
+        c.refresh_minutes = new["refresh_minutes"]
         c.clipboard_mode = new["clipboard_mode"]
         c.trade_enabled = new["trade_enabled"]
-        c.save()
+        self._save_config()
 
+        self.repo.set_refresh_interval(c.refresh_minutes * 60)
         self.overlay.set_alpha(c.window_alpha)
         if keys_changed:
             self._start_hotkeys()  # ลงทะเบียนปุ่มใหม่
@@ -348,7 +398,7 @@ class App:
             self._status(f"บันทึกการตั้งค่าแล้ว ({c.currency})")
 
     def _refresh_now(self) -> None:
-        """ดึงราคาใหม่จาก poe.ninja ทันที (ไม่ต้องรอรอบ 30 นาที). เรียกจากปุ่มใน Settings."""
+        """ดึงราคาใหม่จาก poe.ninja ทันที (ไม่ต้องรอรอบถัดไป). เรียกจากปุ่มใน Settings."""
         self._status(f"กำลังดึงราคาลีก {self.config.league} ใหม่…")
         threading.Thread(target=self._refetch, daemon=True).start()
 
@@ -356,14 +406,28 @@ class App:
         # เช็คลีกทุกครั้งที่กด refresh: เติมดรอปดาวน์ถ้าตอนเปิดพลาด + จับลีกที่จบระหว่างเปิดค้างไว้
         switched_from = self._sync_leagues()
         try:
-            snap = self.repo.fetch()
-            text = (f"ดึงราคาใหม่แล้ว ({snap.item_count} รายการ, ลีก {self.repo.league}) — "
-                    f"{self.config.toggle_key} แสดงราคา")
+            league = self.repo.league
+            snap = self.repo.refresh()
+            if league != self.repo.league:
+                return  # ผู้ใช้เปลี่ยนลีกอีกรอบระหว่างดึง — รอบใหม่จะรายงานเอง
+            text = self._refetch_text(snap)
             if switched_from:
                 text = f"ลีก {switched_from} จบแล้ว → เปลี่ยนเป็น {self.repo.league} ให้อัตโนมัติ · {text}"
             self.queue.put(("status", text))
         except Exception as exc:
             self.queue.put(("status", f"ดึงราคาไม่ได้: {exc}"))
+
+    def _refetch_text(self, snap) -> str:
+        """ผลการกดดึงราคาใหม่ ตามจริง: ได้ครบ / ได้บางหมวด / ไม่ได้เลย."""
+        if snap.item_count == 0:
+            self._no_prices = True
+            return self._ready_text(None)
+        if snap.failed and len(snap.failed) == len(self.repo.types):
+            at = time.strftime("%H:%M", time.localtime(snap.fetched_at))
+            return f"⚠ ดึงราคาใหม่ไม่ได้ (เช็คเน็ต) — ใช้ราคาเดิมเมื่อ {at} ไปก่อน จะลองใหม่ให้เอง"
+        partial = f" · พลาด {len(snap.failed)} หมวด จะลองใหม่ให้เอง" if snap.failed else ""
+        return (f"ดึงราคาใหม่แล้ว ({snap.item_count} รายการ, ลีก {self.repo.league}){partial} — "
+                f"{self.config.toggle_key} แสดงราคา")
 
     # ---- โหมด Ctrl+C (รันบน Tk thread) -------------------------------------
 
@@ -408,7 +472,7 @@ class App:
         else:
             quote = quote_item(snap, item)
         self._popup_token += 1
-        self._popup = {"quote": quote, "trade": None, "pos": cursor_pos()}
+        self._popup = {"quote": quote, "trade": None, "pos": cursor_pos(), "snap": snap}
         if quote.trade and self.config.trade_enabled and snap.item_count:
             from .trade import TradeClient
 
@@ -436,7 +500,7 @@ class App:
             items = [OverlayItem(x, y, q.note or "?", color="#9aa0a6", label=q.title)]
         trade = popup["trade"]
         if isinstance(trade, TradePrice):
-            value = divine_to(unit, trade.divine_value, self.repo.snapshot)
+            value = divine_to(unit, trade.divine_value, popup["snap"])
             items.append(OverlayItem(x, y + 30, fmt_price(value), unit=unit,
                                      label=f"เทรด · กลาง {trade.count} ชิ้นถูกสุด (ขาย {trade.total})"))
         elif trade:
@@ -500,9 +564,10 @@ class App:
             index = icon_index(self.repo.snapshot)
             if not index:
                 raise RuntimeError("ยังไม่มีราคา — รอดึงราคาให้เสร็จก่อน")
-            if self._icon_store is None:
-                self._icon_store = IconStore(os.path.join(data_dir(), "icons"))
-            library = self._icon_store.load(index, lambda done, total: self.queue.put(
+            store = self._icon_store
+            if store is None:
+                store = self._icon_store = IconStore(os.path.join(data_dir(), "icons"))
+            library = store.load(index, lambda done, total: self.queue.put(
                 ("status", f"กำลังโหลดรูปไอคอน {done}/{total} (โหลดครั้งแรกครั้งเดียว)…")))
             if len(library) == 0:
                 raise RuntimeError("โหลดรูปไอคอนไม่ได้ — เช็คเน็ต แล้วกดใหม่")
@@ -653,13 +718,18 @@ class App:
     # ---- ui helper ---------------------------------------------------------
 
     def _status(self, text: str) -> None:
-        # วาดสถานะมุมซ้ายบน (ทับของเดิมในรอบ render ถัดไปจะถูกล้าง แต่สถานะ
-        # นอกพื้นที่สแกนจึงไม่ค่อยโดนทับ). ใช้ item เดียวเรียบ ๆ.
-        self.overlay.canvas.delete("status")
-        self.overlay.canvas.create_text(
-            12, 12, text=f"PoE Price Check · {text}", anchor="nw",
-            fill="#ffd56b", font=("Leelawadee UI", 10, "bold"), tags="status",
-        )
+        """สถานะมุมซ้ายบน หายเองเมื่อครบเวลา — ยกเว้นงานที่ยังไม่เสร็จ ("กำลัง…") ค้างจนมีผล."""
+        self.overlay.show_status(f"PoE Price Check · {text}")
+        if self._status_timer is not None:
+            self.overlay.root.after_cancel(self._status_timer)
+            self._status_timer = None
+        if not text.startswith("กำลัง"):
+            seconds = _NOTICE_SECONDS if text.startswith(_NOTICES) else _STATUS_SECONDS
+            self._status_timer = self.overlay.root.after(seconds * 1000, self._fade_status)
+
+    def _fade_status(self) -> None:
+        self._status_timer = None
+        self.overlay.clear_status()
 
 
 _MUTEX_NAME = "PoePriceCheck_SingleInstance_Mutex_v1"
@@ -680,6 +750,15 @@ def _acquire_single_instance():
     if kernel32.GetLastError() == _ERROR_ALREADY_EXISTS:
         return None
     return handle
+
+
+def _yield_to_game() -> None:
+    """ลดลำดับความสำคัญของโปรแกรมลงหนึ่งขั้น — แย่ง CPU กันเมื่อไหร่ ให้เกมได้ก่อน."""
+    import ctypes
+
+    kernel32 = ctypes.windll.kernel32
+    kernel32.GetCurrentProcess.restype = ctypes.c_void_p
+    kernel32.SetPriorityClass(ctypes.c_void_p(kernel32.GetCurrentProcess()), 0x4000)  # BELOW_NORMAL
 
 
 def _is_running() -> bool:
@@ -819,15 +898,16 @@ def main() -> int:
             _warn_already_running()
         return 0
 
-    config = AppConfig.load()
-    if args.league:
-        config.league = args.league
-
-    print(f"league={config.league}  (สแกนทั้งจอ)")
-    print(f"เปิด overlay — {config.toggle_key} แสดง/ซ่อน · {config.currency_key} หน่วยเงิน · "
-          f"{config.settings_key} ตั้งค่า · Ctrl+Alt+Q ออก")
+    _yield_to_game()
     exit_code = 0
     try:
+        config = AppConfig.load()
+        if args.league:
+            config.league = args.league
+
+        print(f"league={config.league}  (สแกนทั้งจอ)")
+        print(f"เปิด overlay — {config.toggle_key} แสดง/ซ่อน · {config.currency_key} หน่วยเงิน · "
+              f"{config.settings_key} ตั้งค่า · Ctrl+Alt+Q ออก")
         app = App(config)
         app._settings_event = _create_settings_event()
         app.run(open_settings=args.settings or _is_settings_exe(sys.executable))

@@ -76,7 +76,11 @@ _ICON_FILES = {
     "mirror": "Mirror.png",
 }
 
+_SW_HIDE = 0
+_SW_SHOWNOACTIVATE = 4  # โชว์โดยไม่แย่งโฟกัสจากเกม
+
 _user32 = ctypes.windll.user32
+_user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
 _user32.GetWindowLongW.restype = wintypes.LONG
 _user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
 _user32.SetWindowLongW.restype = wintypes.LONG
@@ -131,6 +135,7 @@ class Overlay:
         self.canvas.pack(fill="both", expand=True)
         self.root.update_idletasks()
         self._apply_click_through()
+        self._visible = True
         self._icons = self._load_icons(_ICON_TARGET)
         self._small_icons = self._load_icons(_COMPACT_ICON)
 
@@ -172,11 +177,34 @@ class Overlay:
             self._hwnd(), _TRANSPARENT_KEY_REF, self._alpha, _LWA_COLORKEY | _LWA_ALPHA
         )
 
+    def _set_visible(self, visible: bool) -> None:
+        """ไม่มีอะไรให้ดู = ซ่อนหน้าต่างจริง ๆ. หน้าต่างโปร่งใสเต็มจอที่ทับเกมอยู่ ถึงว่างเปล่า
+        Windows ก็ต้องเอามาผสมภาพกับเกมทุกเฟรม (กิน GPU)."""
+        if visible == self._visible:
+            return
+        self._visible = visible
+        if not visible:
+            self.root.update_idletasks()  # วาดจอว่างให้เสร็จก่อน กันภาพเก่าแวบตอนเปิดใหม่
+        _user32.ShowWindow(self._hwnd(), _SW_SHOWNOACTIVATE if visible else _SW_HIDE)
+
+    def show_status(self, text: str) -> None:
+        """ข้อความสถานะบรรทัดเดียว มุมซ้ายบน."""
+        self.canvas.delete("status")
+        self.canvas.create_text(12, 12, text=text, anchor="nw", fill="#ffd56b",
+                                font=("Leelawadee UI", 10, "bold"), tags="status")
+        self._set_visible(True)
+
+    def clear_status(self) -> None:
+        self.canvas.delete("status")
+        self._set_visible(bool(self.canvas.find_all()))
+
     def render(self, items: list[OverlayItem]) -> None:
         """ลบของเก่าแล้ววาดใหม่ทั้งหมด. เรียกจาก Tk thread เท่านั้น."""
         self.canvas.delete("all")
         for i, it in enumerate(items):
             self._draw_item(i, it)
+        if items:
+            self._set_visible(True)
 
     def _draw_item(self, index: int, it: OverlayItem) -> None:
         tag = f"it{index}"
@@ -248,9 +276,11 @@ class Overlay:
             c.create_text(cx + _PANEL_COLS[3][0], cy, text=r.rating, anchor="nw",
                           fill=_rating_color(r.rating), font=_FONT, tags="rumour")
             cy += _PANEL_ROW_H
+        self._set_visible(True)
 
     def clear(self) -> None:
         self.canvas.delete("all")
+        self._set_visible(False)
 
     def destroy(self) -> None:
         try:

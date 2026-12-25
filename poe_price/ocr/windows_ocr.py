@@ -1,7 +1,7 @@
 """Windows OCR backend — ใช้ engine OCR ที่มากับ Windows 10/11 ผ่าน WinRT.
 
 ข้อดีสำหรับ portable: ไม่ต้องแถมไฟล์ภาษา/ไม่ต้องลง engine แยก เพราะ OCR
-ติดมากับ OS อยู่แล้ว. ต้องการแค่ winrt binding (โปรเจคชันทางการของ Microsoft)
+ติดมากับ OS อยู่แล้ว. ต้องการแค่ winrt binding (โอเพนซอร์สจากโปรเจกต์ PyWinRT)
 ซึ่งตอน freeze เป็น .exe ด้วย PyInstaller จะถูกฝังเข้าไปให้เอง.
 
 ขั้นตอน: BMP bytes -> WinRT stream -> BitmapDecoder -> SoftwareBitmap ->
