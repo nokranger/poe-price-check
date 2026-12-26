@@ -16,6 +16,9 @@ import sys
 import tkinter as tk
 from ctypes import wintypes
 from dataclasses import dataclass
+from tkinter import font as tkfont
+
+from .capture import Monitor
 
 _GWL_EXSTYLE = -20
 _WS_EX_LAYERED = 0x00080000
@@ -36,15 +39,20 @@ _BG_FILL = "#000000"
 _BG_PAD_X = 5
 _BG_PAD_Y = 2
 
+# ขนาดทุกอย่างข้างล่างเป็นพิกเซลบนจอสูง 1080 ที่ scale 100% — ตอนวาดคูณด้วย Overlay.px()
+# (จอละเอียดกว่า/DPI สูงกว่า/ผู้ใช้เลือกตัวใหญ่ = ใหญ่ตาม)
 # Leelawadee UI มีตัวไทยในตัว — ถ้าใช้ Segoe UI ตัวไทยจะถูกแทนด้วยฟอนต์อื่นที่บี้จนอ่านไม่ออก
-_FONT = ("Leelawadee UI", 12, "bold")
-_COMPACT_FONT = ("Segoe UI", 9, "bold")
-_COMPACT_ICON = 13  # px ความสูงไอคอนในป้ายเล็ก
-_ICON_TARGET = 22  # px ความสูงไอคอนที่ต้องการ (รูปต้นฉบับ 64px -> subsample)
+_FAMILY = "Leelawadee UI"
+_TEXT = 16
+_ICON = 22  # ความสูงไอคอน (รูปต้นฉบับ 64px)
+_STATUS_TEXT = 13
+_COMPACT_FAMILY = "Segoe UI"
+_COMPACT_TEXT = 12
+_COMPACT_ICON = 13
 
 # ---- panel ข่าวลือ Expedition (ตาราง Rumour | Map | Mods | Rating) ----
-_PANEL_FONT = ("Leelawadee UI", 11)
-_PANEL_HEAD_FONT = ("Leelawadee UI", 10, "bold")
+_PANEL_TEXT = 15
+_PANEL_HEAD_TEXT = 13
 _PANEL_BG = "#0a0a0a"
 _PANEL_ROW_H = 22
 _PANEL_PAD = 10
@@ -112,48 +120,91 @@ class OverlayItem:
     unit: str | None = None
     color: str = "#ffd56b"  # เหลืองทองอ่านง่าย
     label: str | None = None  # ข้อความนำหน้าไอคอน (ป้ายโหมด Ctrl+C เช่น "Mageblood")
-    compact: bool = False     # ตัวเล็ก ให้พอดีช่องในตาราง (โหมดจำรูป)
+    slot: float | None = None  # ความกว้างช่องในตาราง (โหมดจำรูป): ตัวเล็ก ไม่ล้นช่อง, y = ขอบล่างของช่อง
 
 
 class Overlay:
-    def __init__(self, alpha: int = _WINDOW_ALPHA) -> None:
+    def __init__(self, monitor: Monitor, alpha: int = _WINDOW_ALPHA, text_scale: int = 100) -> None:
         self._alpha = max(20, min(255, int(alpha)))
+        self.monitor = monitor
+        self._text_scale = text_scale / 100
         self.root = tk.Tk()
         self.root.overrideredirect(True)
         self.root.attributes("-topmost", True)
         self.root.attributes("-transparentcolor", _TRANSPARENT_KEY)
         self.root.configure(bg=_TRANSPARENT_KEY)
 
-        sw = self.root.winfo_screenwidth()
-        sh = self.root.winfo_screenheight()
-        self.root.geometry(f"{sw}x{sh}+0+0")
+        self._place()
 
         self.canvas = tk.Canvas(
-            self.root, width=sw, height=sh, bg=_TRANSPARENT_KEY,
+            self.root, width=monitor.width, height=monitor.height, bg=_TRANSPARENT_KEY,
             highlightthickness=0, bd=0,
         )
         self.canvas.pack(fill="both", expand=True)
         self.root.update_idletasks()
         self._apply_click_through()
         self._visible = True
-        self._icons = self._load_icons(_ICON_TARGET)
-        self._small_icons = self._load_icons(_COMPACT_ICON)
+        self._images = self._load_images()
+        self._icons: dict[tuple[str, int], tk.PhotoImage] = {}  # (หน่วย, ความสูง) -> รูปที่ย่อแล้ว
+        self._measures: dict[int, tkfont.Font] = {}             # ฟอนต์ป้ายเล็ก ไว้วัดความกว้าง
 
-    def _load_icons(self, target: int) -> dict[str, tk.PhotoImage]:
-        """โหลดไอคอน currency แล้วย่อให้สูง ~target. ถ้าหาไฟล์ไม่เจอก็คืน dict ว่าง
+    # ---- จอ + ขนาด ----------------------------------------------------------
+
+    def _place(self) -> None:
+        m = self.monitor
+        self.root.geometry(f"{m.width}x{m.height}+{m.left}+{m.top}")  # ติดลบได้: "+-1920+0"
+
+    def move_to(self, monitor: Monitor) -> None:
+        """ย้ายไปคลุมจอที่เกมอยู่. ป้ายที่ค้างเป็นพิกัดของจอเดิม จึงล้างทิ้ง."""
+        if monitor == self.monitor:
+            return
+        self.clear()
+        self.monitor = monitor
+        self._place()
+        self.root.update_idletasks()
+
+    def local(self, x: float, y: float) -> tuple[float, float]:
+        """พิกัดเดสก์ท็อป (เมาส์/หน้าต่าง) -> พิกัดบน overlay. ทุกอย่างที่วาดนับจากมุมจอที่ overlay อยู่."""
+        return x - self.monitor.left, y - self.monitor.top
+
+    def _base_scale(self) -> float:
+        """จอละเอียดสูง เกมวาด UI ใหญ่ตามความสูงจอ ตัวหนังสือเราจึงต้องโตตาม (หรือตาม DPI ถ้ามากกว่า)."""
+        return max(1.0, self.monitor.dpi / 96, self.monitor.height / 1080)
+
+    def px(self, n: float) -> int:
+        """ขนาดบนจอ 1080p -> พิกเซลจริงบนจอนี้ ตามขนาดตัวหนังสือที่ผู้ใช้เลือก."""
+        return round(n * self._base_scale() * self._text_scale)
+
+    def set_text_scale(self, percent: int) -> None:
+        self._text_scale = percent / 100
+        self._icons.clear()
+        self._measures.clear()
+
+    def _load_images(self) -> dict[str, tk.PhotoImage]:
+        """โหลดไอคอน currency ขนาดเต็ม. หาไฟล์ไม่เจอก็ข้าม
         (render จะ fallback ไปโชว์ชื่อหน่วยเป็นตัวอักษรแทน)."""
-        icons: dict[str, tk.PhotoImage] = {}
+        images: dict[str, tk.PhotoImage] = {}
         for unit, filename in _ICON_FILES.items():
             path = os.path.join(_img_dir(), filename)
             if not os.path.exists(path):
                 continue
             try:
-                img = tk.PhotoImage(file=path, master=self.root)
-                factor = max(1, round(img.height() / target))
-                icons[unit] = img.subsample(factor, factor) if factor > 1 else img
+                images[unit] = tk.PhotoImage(file=path, master=self.root)
             except tk.TclError as exc:
                 print(f"[overlay] โหลดไอคอน {filename} ไม่ได้: {exc}")
-        return icons
+        return images
+
+    def _icon(self, unit: str | None, target: int) -> tk.PhotoImage | None:
+        """ไอคอนสูง ~target พิกเซล. Tk ย่อ/ขยายได้แค่จำนวนเต็ม จึงเลือกคู่ ขยาย/ย่อ ที่ใกล้สุด."""
+        image = self._images.get(unit) if unit else None
+        if image is None:
+            return None
+        if (unit, target) not in self._icons:
+            h = image.height()
+            up, down = min(((u, max(1, round(h * u / target))) for u in (1, 2, 3)),
+                           key=lambda f: abs(h * f[0] / f[1] - target))
+            self._icons[unit, target] = image.zoom(up).subsample(down)
+        return self._icons[unit, target]
 
     def _hwnd(self) -> int:
         wid = self.root.winfo_id()
@@ -190,8 +241,9 @@ class Overlay:
     def show_status(self, text: str) -> None:
         """ข้อความสถานะบรรทัดเดียว มุมซ้ายบน."""
         self.canvas.delete("status")
-        self.canvas.create_text(12, 12, text=text, anchor="nw", fill="#ffd56b",
-                                font=("Leelawadee UI", 10, "bold"), tags="status")
+        self.canvas.create_text(12, 12, text=text, anchor="nw", fill="#ffd56b", tags="status",
+                                font=(_FAMILY, -self.px(_STATUS_TEXT), "bold"),
+                                width=self.monitor.width - 24)  # ตัวใหญ่แล้วยาวเกินจอ = ขึ้นบรรทัดใหม่
         self._set_visible(True)
 
     def clear_status(self) -> None:
@@ -208,41 +260,66 @@ class Overlay:
 
     def _draw_item(self, index: int, it: OverlayItem) -> None:
         tag = f"it{index}"
-        icons = self._small_icons if it.compact else self._icons
-        icon = icons.get(it.unit) if it.unit else None
-        font = _COMPACT_FONT if it.compact else _FONT
-        pad_x, pad_y = (2, 0) if it.compact else (_BG_PAD_X, _BG_PAD_Y)
-        x = it.x
+        x, y, label = it.x, it.y, it.text
+        if it.slot is not None:
+            size, icon, line = self._fit_slot(it)
+            font, gap, pad_x, pad_y = (_COMPACT_FAMILY, -size, "bold"), 1, 2, 0
+            y -= line / 2 + 2
+        else:
+            icon = self._icon(it.unit, self.px(_ICON))
+            font, gap, pad_x, pad_y = (_FAMILY, -self.px(_TEXT), "bold"), self.px(5), _BG_PAD_X, _BG_PAD_Y
+            if it.unit and icon is None:
+                label = f"{label} {it.unit}"  # หาไฟล์ไอคอนไม่เจอ -> เติมชื่อหน่วยเป็นตัวอักษร
         if it.label:
-            self.canvas.create_text(x + 1, it.y + 1, text=it.label, anchor="w",
-                                    fill="#000000", font=_FONT, tags=tag)
-            label_id = self.canvas.create_text(x, it.y, text=it.label, anchor="w",
-                                               fill="#ececec", font=_FONT, tags=tag)
-            x = self.canvas.bbox(label_id)[2] + 8
+            self.canvas.create_text(x + 1, y + 1, text=it.label, anchor="w",
+                                    fill="#000000", font=font, tags=tag)
+            label_id = self.canvas.create_text(x, y, text=it.label, anchor="w",
+                                               fill="#ececec", font=font, tags=tag)
+            x = self.canvas.bbox(label_id)[2] + self.px(8)
         text_x = x
         if icon is not None:
-            self.canvas.create_image(x, it.y, image=icon, anchor="w", tags=tag)
-            text_x = x + icon.width() + (1 if it.compact else 5)
-            label = it.text
-        else:
-            # ไม่มีไอคอน -> เติมชื่อหน่วยเป็นตัวอักษร (ยกเว้น "?" ที่ unit เป็น None)
-            label = f"{it.text} {it.unit}" if it.unit else it.text
+            self.canvas.create_image(x, y, image=icon, anchor="w", tags=tag)
+            text_x = x + icon.width() + gap
 
         # เงาดำให้ตัวเลขอ่านชัด + ตัวเลขจริง
-        self.canvas.create_text(text_x + 1, it.y + 1, text=label, anchor="w",
+        self.canvas.create_text(text_x + 1, y + 1, text=label, anchor="w",
                                 fill="#000000", font=font, tags=tag)
-        self.canvas.create_text(text_x, it.y, text=label, anchor="w",
+        self.canvas.create_text(text_x, y, text=label, anchor="w",
                                 fill=it.color, font=font, tags=tag)
 
         # แถบพื้นหลังบาง ๆ ครอบไอคอน+ตัวเลข แล้วดันไปอยู่ข้างหลัง
         bbox = self.canvas.bbox(tag)
         if bbox:
-            x0, y0, x1, y1 = bbox
+            # ล้นขอบจอ -> ดันกลับเข้ามาให้เห็นทั้งป้าย
+            dx = min(0, self.monitor.width - pad_x - bbox[2])
+            dy = min(0, self.monitor.height - pad_y - bbox[3])
+            dx, dy = max(dx, pad_x - bbox[0]), max(dy, pad_y - bbox[1])
+            self.canvas.move(tag, dx, dy)
+            x0, y0, x1, y1 = bbox[0] + dx, bbox[1] + dy, bbox[2] + dx, bbox[3] + dy
             bg = self.canvas.create_rectangle(
                 x0 - pad_x, y0 - pad_y, x1 + pad_x, y1 + pad_y,
                 fill=_BG_FILL, outline="", tags=f"{tag}bg",
             )
             self.canvas.tag_lower(bg, tag)
+
+    def _fit_slot(self, it: OverlayItem) -> tuple[int, tk.PhotoImage | None, int]:
+        """(ขนาดตัวหนังสือ, ไอคอน, ความสูงบรรทัด) ใหญ่สุดที่ไม่ล้นช่อง. ผู้ใช้เลือกตัวใหญ่แล้วไม่พอ
+        -> ตัดไอคอนก่อน (หน่วยเงินบอกไว้เหนือตารางแล้ว) ค่อยลดขนาด. เล็กสุด = ขนาดปกติ."""
+        limit = it.slot - 6  # ขอบซ้าย/ขวาของแถบพื้นหลัง
+        size = self.px(_COMPACT_TEXT)
+        while True:
+            font = self._measures.get(size)
+            if font is None:
+                font = self._measures[size] = tkfont.Font(
+                    root=self.root, family=_COMPACT_FAMILY, size=-size, weight="bold")
+            text = font.measure(it.text)
+            icon = self._icon(it.unit, round(size * _COMPACT_ICON / _COMPACT_TEXT))
+            smallest = size <= _COMPACT_TEXT
+            if icon is None or smallest or icon.width() + 1 + text <= limit:
+                return size, icon, font.metrics("linespace")
+            if self._text_scale > 1 and text <= limit:
+                return size, None, font.metrics("linespace")
+            size -= 1
 
     def draw_rumour_panel(self, rumours: list, x: float, y: float) -> None:
         """วาดตารางข่าวลือ Expedition (Rumour | Map | Mods | Rating) ที่พิกัด (x,y).
@@ -251,31 +328,32 @@ class Overlay:
         if not rumours:
             return
         c = self.canvas
-        sw = self.root.winfo_screenwidth()
-        sh = self.root.winfo_screenheight()
-        height = _PANEL_PAD * 2 + _PANEL_ROW_H * (len(rumours) + 1)
+        row_h, panel_w, pad = self.px(_PANEL_ROW_H), self.px(_PANEL_W), self.px(_PANEL_PAD)
+        height = pad * 2 + row_h * (len(rumours) + 1)
         # กันล้นจอ
-        x = max(8, min(int(x), sw - _PANEL_W - 8))
-        y = max(8, min(int(y), sh - height - 8))
+        x = max(8, min(int(x), self.monitor.width - panel_w - 8))
+        y = max(8, min(int(y), self.monitor.height - height - 8))
+        font = (_FAMILY, -self.px(_PANEL_TEXT))
+        head_font = (_FAMILY, -self.px(_PANEL_HEAD_TEXT), "bold")
 
-        c.create_rectangle(x, y, x + _PANEL_W, y + height,
+        c.create_rectangle(x, y, x + panel_w, y + height,
                            fill=_PANEL_BG, outline="#3a3a3a", tags="rumour")
-        cx = x + _PANEL_PAD
-        cy = y + _PANEL_PAD
+        cx = x + pad
+        cy = y + pad
         # หัวตาราง
         for col_x, title in _PANEL_COLS:
-            c.create_text(cx + col_x, cy, text=title, anchor="nw",
-                          fill="#a9a9a9", font=_PANEL_HEAD_FONT, tags="rumour")
-        cy += _PANEL_ROW_H
+            c.create_text(cx + self.px(col_x), cy, text=title, anchor="nw",
+                          fill="#a9a9a9", font=head_font, tags="rumour")
+        cy += row_h
         # แถวข้อมูล
         for r in rumours:
             cells = (r.name, r.map, r.mods)
             for (col_x, _), value in zip(_PANEL_COLS, cells):
-                c.create_text(cx + col_x, cy, text=value, anchor="nw",
-                              fill="#ececec", font=_PANEL_FONT, tags="rumour")
-            c.create_text(cx + _PANEL_COLS[3][0], cy, text=r.rating, anchor="nw",
-                          fill=_rating_color(r.rating), font=_FONT, tags="rumour")
-            cy += _PANEL_ROW_H
+                c.create_text(cx + self.px(col_x), cy, text=value, anchor="nw",
+                              fill="#ececec", font=font, tags="rumour")
+            c.create_text(cx + self.px(_PANEL_COLS[3][0]), cy, text=r.rating, anchor="nw",
+                          fill=_rating_color(r.rating), font=(_FAMILY, -self.px(_TEXT), "bold"), tags="rumour")
+            cy += row_h
         self._set_visible(True)
 
     def clear(self) -> None:

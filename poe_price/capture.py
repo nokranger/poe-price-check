@@ -65,6 +65,21 @@ _user32.GetForegroundWindow.restype = wintypes.HWND
 _user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
 _user32.GetClientRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
 _user32.ClientToScreen.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.POINT)]
+_user32.FindWindowW.restype = wintypes.HWND
+_user32.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
+_user32.IsIconic.argtypes = [wintypes.HWND]
+_user32.MonitorFromWindow.restype = wintypes.HMONITOR
+_user32.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
+
+
+class _MONITORINFO(ctypes.Structure):
+    _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT),
+                ("rcWork", wintypes.RECT), ("dwFlags", wintypes.DWORD)]
+
+
+_user32.GetMonitorInfoW.argtypes = [wintypes.HMONITOR, ctypes.POINTER(_MONITORINFO)]
+_MONITOR_DEFAULTTOPRIMARY = 1
+_MONITOR_DEFAULTTONEAREST = 2
 
 
 def set_dpi_aware() -> None:
@@ -80,9 +95,15 @@ def set_dpi_aware() -> None:
             pass
 
 
-def screen_size() -> tuple[int, int]:
-    """ขนาดจอหลัก (พิกเซลจริงหลังตั้ง DPI aware แล้ว)."""
-    return _user32.GetSystemMetrics(0), _user32.GetSystemMetrics(1)
+@dataclass(frozen=True, slots=True)
+class Monitor:
+    """จอหนึ่งจอ: ตำแหน่งบนเดสก์ท็อปรวม (จอที่อยู่ซ้าย/บนจอหลัก พิกัดติดลบได้) + ขนาด + DPI."""
+
+    left: int
+    top: int
+    width: int
+    height: int
+    dpi: int = 96
 
 
 @dataclass(frozen=True, slots=True)
@@ -159,7 +180,32 @@ def game_in_foreground() -> bool:
     return bool(hwnd and _user32.GetClassNameW(hwnd, name, len(name))) and name.value == _GAME_CLASS
 
 
-def capture_screen() -> Capture:
-    """จับภาพทั้งจอหลัก."""
-    w, h = screen_size()
-    return capture_region(0, 0, w, h)
+def _game_hwnd() -> int | None:
+    """หน้าต่างเกม: ตัวที่อยู่หน้าสุดก่อน (เผื่อเปิด PoE1/PoE2 พร้อมกัน) ไม่งั้นหาจากชื่อ class.
+    ไม่เจอเลย (เช่นเล่นผ่าน cloud gaming) = หน้าต่างที่อยู่หน้าสุด. None = ย่ออยู่/ไม่มีหน้าต่าง."""
+    front = _user32.GetForegroundWindow()
+    hwnd = front if game_in_foreground() else (_user32.FindWindowW(_GAME_CLASS, None) or front)
+    return hwnd if hwnd and not _user32.IsIconic(hwnd) else None
+
+
+def game_monitor() -> Monitor:
+    """จอที่เกมอยู่ (คร่อมสองจอ = จอที่กินพื้นที่มากกว่า). หาหน้าต่างไม่ได้ = จอหลัก."""
+    hwnd = _game_hwnd()
+    handle = _user32.MonitorFromWindow(hwnd, _MONITOR_DEFAULTTONEAREST if hwnd else _MONITOR_DEFAULTTOPRIMARY)
+    info = _MONITORINFO(cbSize=ctypes.sizeof(_MONITORINFO))
+    if not _user32.GetMonitorInfoW(handle, ctypes.byref(info)):
+        return Monitor(0, 0, _user32.GetSystemMetrics(0), _user32.GetSystemMetrics(1))
+    dpi_x, dpi_y = wintypes.UINT(96), wintypes.UINT(96)
+    try:
+        ctypes.windll.shcore.GetDpiForMonitor(wintypes.HMONITOR(handle), 0,
+                                              ctypes.byref(dpi_x), ctypes.byref(dpi_y))
+    except (OSError, AttributeError):
+        pass  # ไม่มี shcore = ใช้ 96
+    r = info.rcMonitor
+    return Monitor(r.left, r.top, r.right - r.left, r.bottom - r.top, dpi_y.value or 96)
+
+
+def capture_screen(monitor: Monitor | None = None) -> Capture:
+    """จับภาพทั้งจอ (ไม่ระบุ = จอที่เกมอยู่)."""
+    m = monitor or game_monitor()
+    return capture_region(m.left, m.top, m.width, m.height)

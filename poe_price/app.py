@@ -47,14 +47,14 @@ _ICON_KEEP_SECONDS = 180  # ไม่ได้กดจำรูปนานเ�
 class App:
     def __init__(self, config: AppConfig) -> None:
         self.config = config
-        from .capture import set_dpi_aware
+        from .capture import game_monitor, set_dpi_aware
         from .repository import PriceRepository
 
         # สำคัญ: ตั้ง DPI aware "ก่อน" สร้าง Tk เสมอ ไม่งั้นบนจอ scale != 100%
         # พิกัด calibration/capture/overlay จะไม่ตรงกัน
         set_dpi_aware()
         self.repo = PriceRepository(league=config.league)
-        self.overlay = Overlay(alpha=config.window_alpha)
+        self.overlay = Overlay(game_monitor(), alpha=config.window_alpha, text_scale=config.text_scale)
         self.queue: queue.Queue = queue.Queue()
         self._engine = None
         self._hotkeys: HotkeyListener | None = None
@@ -244,6 +244,8 @@ class App:
             self._render_rows()
             self._showing = True
         elif action == "status":
+            if not self._showing and not self._busy:
+                self._follow_game()  # เปิดโปรแกรมก่อนเกม = เพิ่งรู้ตอนนี้ว่าเกมอยู่จอไหน
             self._status(payload)
         elif action == "refreshed":
             text, ok = payload
@@ -285,8 +287,17 @@ class App:
         if self._busy:
             return
         self._busy = True
+        monitor = self._follow_game()
         self._status("กำลังอ่าน…")
-        threading.Thread(target=self._scan_once, daemon=True).start()
+        threading.Thread(target=self._scan_once, args=(monitor,), daemon=True).start()
+
+    def _follow_game(self):
+        """ย้าย overlay ไปจอที่เกมอยู่ตอนนี้ แล้วคืนจอนั้น (ให้จับภาพจอเดียวกับที่จะวาด)."""
+        from .capture import game_monitor
+
+        monitor = game_monitor()
+        self.overlay.move_to(monitor)
+        return monitor
 
     def _toggle_icons(self) -> None:
         """ปุ่มจำรูป: โชว์ผลจำรูปอยู่ -> ซ่อน. ไม่งั้นจำรูปใหม่หนึ่งครั้ง."""
@@ -299,10 +310,11 @@ class App:
             self._status(f"ซ่อนแล้ว ({self.config.currency}) — {self.config.icon_key} จำรูปใหม่")
             return
         self._busy = True
+        monitor = self._follow_game()
         self._status("กำลังจำรูป…")
         # รอให้จอวาดใหม่โดยไม่มีป้ายเดิมก่อนค่อยจับภาพ
         self.overlay.root.after(80, lambda: threading.Thread(
-            target=self._icon_scan_once, daemon=True).start())
+            target=self._icon_scan_once, args=(monitor,), daemon=True).start())
 
     def _release_icons_later(self) -> None:
         """นับเวลาทิ้งคลังไอคอนใหม่ทุกครั้งที่จำรูปเสร็จ."""
@@ -380,6 +392,7 @@ class App:
         c.icon_key = new["icon_key"]
         c.settings_key = new["settings_key"]
         c.window_alpha = new["window_alpha"]
+        c.text_scale = new["text_scale"]
         c.auto_hide = new["auto_hide"]
         c.refresh_minutes = new["refresh_minutes"]
         c.clipboard_mode = new["clipboard_mode"]
@@ -388,6 +401,7 @@ class App:
 
         self.repo.set_refresh_interval(c.refresh_minutes * 60)
         self.overlay.set_alpha(c.window_alpha)
+        self.overlay.set_text_scale(c.text_scale)
         if keys_changed:
             self._start_hotkeys()  # ลงทะเบียนปุ่มใหม่
         if league_changed:
@@ -478,7 +492,8 @@ class App:
         else:
             quote = quote_item(snap, item)
         self._popup_token += 1
-        self._popup = {"quote": quote, "trade": None, "pos": cursor_pos(), "snap": snap}
+        self._follow_game()
+        self._popup = {"quote": quote, "trade": None, "pos": self.overlay.local(*cursor_pos()), "snap": snap}
         if quote.trade and self.config.trade_enabled and snap.item_count:
             from .trade import TradeClient
 
@@ -496,9 +511,9 @@ class App:
         popup = self._popup
         q = popup["quote"]
         unit = self.config.currency
-        sw = self.overlay.root.winfo_screenwidth()
-        x = min(popup["pos"][0] + 24, sw - 520)
-        y = max(20, popup["pos"][1])
+        line = self.overlay.px(30)
+        # เผื่อที่ให้สองบรรทัดเสมอ — ชี้ของที่ขอบล่างจอแล้วบรรทัดเทรดต้องไม่ถูกดันมาทับบรรทัดแรก
+        x, y = popup["pos"][0] + 24, min(popup["pos"][1], self.overlay.monitor.height - 2 * line)
         total = q.total(unit)
         if total is not None:
             items = [OverlayItem(x, y, fmt_price(total), unit=unit, label=f"{q.title} · ninja")]
@@ -507,10 +522,10 @@ class App:
         trade = popup["trade"]
         if isinstance(trade, TradePrice):
             value = divine_to(unit, trade.divine_value, popup["snap"])
-            items.append(OverlayItem(x, y + 30, fmt_price(value), unit=unit,
+            items.append(OverlayItem(x, y + line, fmt_price(value), unit=unit,
                                      label=f"เทรด · กลาง {trade.count} ชิ้นถูกสุด (ขาย {trade.total})"))
         elif trade:
-            items.append(OverlayItem(x, y + 30, str(trade), color="#9aa0a6", label="เทรด ·"))
+            items.append(OverlayItem(x, y + line, str(trade), color="#9aa0a6", label="เทรด ·"))
         self.overlay.render(items)
         self._showing = True
         self._last_rows = None
@@ -535,7 +550,7 @@ class App:
 
     # ---- worker (รันบน background thread) ----------------------------------
 
-    def _scan_once(self) -> None:
+    def _scan_once(self, monitor) -> None:
         """สแกนทั้งจอ "ครั้งเดียว" แล้วส่งผลกลับ Tk thread. ไม่วนลูป ไม่ล้างจอซ้ำ = ไม่กะพริบ."""
         if self._engine is None:
             try:
@@ -550,14 +565,14 @@ class App:
             from .capture import capture_screen
             from .scan import scan_lines
 
-            rows = scan_lines(self.repo, self._engine.recognize(capture_screen()))
+            rows = scan_lines(self.repo, self._engine.recognize(capture_screen(monitor)))
             self._dump_debug(rows)
             self.queue.put(("show", rows))
         except Exception as exc:
             self._busy = False
             self.queue.put(("status", f"สแกนพลาด: {exc}"))
 
-    def _icon_scan_once(self) -> None:
+    def _icon_scan_once(self, monitor) -> None:
         """จำรูปทั้งจอครั้งเดียว. ครั้งแรกสุดต้องโหลดรูปไอคอนก่อน (~12 MB, เก็บไว้ในเครื่อง)."""
         try:
             import os
@@ -577,7 +592,10 @@ class App:
                 ("status", f"กำลังโหลดรูปไอคอน {done}/{total} (โหลดครั้งแรกครั้งเดียว)…")))
             if len(library) == 0:
                 raise RuntimeError("โหลดรูปไอคอนไม่ได้ — เช็คเน็ต แล้วกดใหม่")
-            grids, rows = scan_icons(capture_screen(), library, index, foreground_window_rect())
+            window = foreground_window_rect()
+            if window is not None:  # พิกัดเดสก์ท็อป -> พิกัดในภาพของจอนี้
+                window = (window[0] - monitor.left, window[1] - monitor.top, *window[2:])
+            grids, rows = scan_icons(capture_screen(monitor), library, index, window)
             self._dump_icons(grids, rows)
             self.queue.put(("show_icons", (grids, rows)))
         except Exception as exc:
@@ -643,20 +661,20 @@ class App:
         unsure = False
         for r in self._icon_rows:
             price = r.price(self.config.currency)
-            x, y = r.x + 4, r.y + r.h - 10
+            x, y = r.x + 4, r.y + r.h
             if price is None:
-                items.append(OverlayItem(x, y, "?", color="#9aa0a6", compact=True))
+                items.append(OverlayItem(x, y, "?", color="#9aa0a6", slot=r.w))
                 continue
             value, sure = price
             unsure = unsure or not sure
-            items.append(OverlayItem(x, y, fmt_compact(value) + ("" if sure else "+"), compact=True,
+            items.append(OverlayItem(x, y, fmt_compact(value) + ("" if sure else "+"), slot=r.w,
                                      unit=self.config.currency,
                                      color="#ffd56b" if sure else "#ffb074"))
         c = self.config
         # บอกหน่วย + ปุ่มสลับ ติดกับตารางเลย — ข้อความมุมซ้ายบนอยู่ไกลสายตาจนไม่มีใครเห็น
-        left = min(min(r.x for r in self._icon_rows), self.overlay.root.winfo_screenwidth() - 340)
+        left = min(r.x for r in self._icon_rows)
         top = min(r.y for r in self._icon_rows)
-        items.append(OverlayItem(left + 2, max(16, top - 16), f"{c.currency} ต่อ 1 ชิ้น · {c.currency_key} เปลี่ยนหน่วย",
+        items.append(OverlayItem(left + 2, top - self.overlay.px(16), f"{c.currency} ต่อ 1 ชิ้น · {c.currency_key} เปลี่ยนหน่วย",
                                  unit=c.currency, color="#ececec"))
         self.overlay.render(items)
         hint = " · + = อาจแพงกว่านี้ กด Ctrl+C ดูตัวจริง" if unsure else ""

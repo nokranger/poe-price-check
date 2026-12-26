@@ -12,7 +12,7 @@ import webbrowser
 from tkinter import font as tkfont
 from tkinter import ttk
 
-from .config import AUTO_HIDE_CHOICES, REFRESH_CHOICES, AppConfig
+from .config import AUTO_HIDE_CHOICES, REFRESH_CHOICES, TEXT_SCALE_CHOICES, AppConfig
 from .hotkeys import KEY_ORDER
 from .leagues import DEFAULT_LEAGUE
 
@@ -31,6 +31,9 @@ _FG = "#1a1a1a"          # สีตัวอักษรเข้ม อ่า�
 
 def _hide_label(seconds: int) -> str:
     return f"{seconds} วินาที" if seconds else "ไม่หายเอง (กดปุ่มซ้ำ)"
+
+
+_TEXT_SCALE_LABELS = {100: "ปกติ", 125: "ใหญ่", 150: "ใหญ่มาก", 200: "ใหญ่สุด"}
 
 
 def _fonts():
@@ -76,6 +79,8 @@ def open_help(parent: tk.Misc) -> tk.Toplevel:
     add("เคล็ดลับ", "h")
     add("•  เลื่อนหน้า/เปลี่ยนของ แล้วกด F9 ใหม่ เพื่ออ่านอีกรอบ")
     add("•  ราคาจาก F9 / F7 หายเองใน 30 วินาที — ปรับหรือปิดได้ในหน้าตั้งค่า (F8)")
+    add("•  ตัวหนังสือเล็กไป? ปรับ “ขนาดตัวหนังสือราคา” ในหน้าตั้งค่า (F8)")
+    add("•  มีหลายจอ: ราคาขึ้นที่จอที่เกมอยู่เอง ไม่ต้องตั้งอะไร")
     add("•  กด F8 แล้วเกมถ่ายภาพหน้าจอ = ปุ่มชนกับเกม เปลี่ยน “ปุ่มเปิดหน้านี้” เป็นปุ่มอื่นได้")
     add("•  ลีกจบเมื่อไหร่ โปรแกรมเปลี่ยนเป็นลีกใหม่ให้เอง (HC ไป HC)")
     add("•  อยากเลือกเองก็ได้ ในช่อง League")
@@ -92,6 +97,7 @@ def open_help(parent: tk.Misc) -> tk.Toplevel:
 
     add("โหมด Ctrl+C (แม่นที่สุด)", "h")
     add("•  เอาเมาส์ชี้ไอเทมในเกม แล้วกด Ctrl+C — ราคาขึ้นข้างเมาส์ (หายเองใน 15 วินาที)")
+    add("•  ใช้กับเกมภาษาไทยได้ (F9 อ่านได้แค่ชื่ออังกฤษ)")
     add("•  รู้ชื่อ + ฐานเป๊ะ ยูนีคได้ราคาของฐานนั้นจริง (เช่น Runemastered)")
     add("•  เปิด “ถามราคาเทรดจริง” = ยูนีคจะได้ราคาจากเว็บเทรด GGG ด้วย")
     add("   (ค่ากลางของ 10 ชิ้นที่ซื้อได้ทันทีถูกสุด · ไม่ใช้บัญชีของคุณ)")
@@ -127,7 +133,7 @@ def open_settings(parent: tk.Misc, config: AppConfig, on_save, on_refresh=None, 
 
     style = ttk.Style(win)
     style.configure(".", font=f["base"])
-    style.configure("TButton", font=f["btn"], padding=(26, 12))
+    style.configure("TButton", font=f["btn"], padding=(26, 8))
     style.configure("Lbl.TLabel", font=f["label"], foreground=_FG)      # ป้ายตัวหนา เข้ม
     style.configure("Dim.TLabel", font=f["base"], foreground="#777777")
     win.option_add("*TCombobox*Listbox.font", f["base"])
@@ -135,7 +141,7 @@ def open_settings(parent: tk.Misc, config: AppConfig, on_save, on_refresh=None, 
 
     frm = ttk.Frame(win, padding=20)
     frm.grid()
-    pad = {"padx": 10, "pady": 8}
+    pad = {"padx": 10, "pady": 4}
 
     def row_label(r: int, text: str) -> None:
         ttk.Label(frm, text=text, style="Lbl.TLabel").grid(row=r, column=0, sticky="w", **pad)
@@ -196,30 +202,37 @@ def open_settings(parent: tk.Misc, config: AppConfig, on_save, on_refresh=None, 
     ttk.Scale(frm, from_=60, to=255, variable=alpha_var, orient="horizontal",
               length=210).grid(row=9, column=1, **pad)
 
+    # ขนาดตัวหนังสือของราคาบนจอ (ไม่ใช่ของหน้านี้)
+    row_label(10, "ขนาดตัวหนังสือราคา (Text size)")
+    scale_choices = {_TEXT_SCALE_LABELS[n]: n for n in TEXT_SCALE_CHOICES}
+    scale_var = tk.StringVar(value=_TEXT_SCALE_LABELS[config.text_scale])
+    ttk.Combobox(frm, textvariable=scale_var, width=24, state="readonly", font=f["base"],
+                 values=list(scale_choices)).grid(row=10, column=1, **pad)
+
     # หายเอง (F9/F7) — ป้าย Ctrl+C หายเองใน 15 วินาทีอยู่แล้ว
-    row_label(10, "ราคาหายเอง (Auto-hide)")
+    row_label(11, "ราคาหายเอง (Auto-hide)")
     hide_choices = {_hide_label(n): n for n in sorted({*AUTO_HIDE_CHOICES, config.auto_hide})}
     hide_var = tk.StringVar(value=_hide_label(config.auto_hide))
     ttk.Combobox(frm, textvariable=hide_var, width=24, state="readonly", font=f["base"],
-                 values=list(hide_choices)).grid(row=10, column=1, **pad)
+                 values=list(hide_choices)).grid(row=11, column=1, **pad)
 
     # รอบรีเฟรชราคา
-    row_label(11, "ดึงราคาใหม่ทุก (Refresh)")
+    row_label(12, "ดึงราคาใหม่ทุก (Refresh)")
     refresh_choices = {f"{n} นาที": n for n in REFRESH_CHOICES}
     refresh_var = tk.StringVar(value=f"{config.refresh_minutes} นาที")
     ttk.Combobox(frm, textvariable=refresh_var, width=24, state="readonly", font=f["base"],
-                 values=list(refresh_choices)).grid(row=11, column=1, **pad)
+                 values=list(refresh_choices)).grid(row=12, column=1, **pad)
 
     # โหมด Ctrl+C + ราคาเทรด GGG (ต่อเน็ตเพิ่มอีกที่ จึงปิดไว้เป็นค่าเริ่มต้น)
     clip_var = tk.BooleanVar(value=config.clipboard_mode)
     trade_var = tk.BooleanVar(value=config.trade_enabled)
     ttk.Checkbutton(frm, text="โหมด Ctrl+C — กด Ctrl+C บนไอเทมในเกม = ขึ้นราคาข้างเมาส์",
-                    variable=clip_var).grid(row=12, column=0, columnspan=2, sticky="w", padx=10, pady=(6, 2))
+                    variable=clip_var).grid(row=13, column=0, columnspan=2, sticky="w", padx=10, pady=(6, 2))
     ttk.Checkbutton(frm, text="ถามราคาเทรดจริงจาก pathofexile.com ด้วย (ยูนีค, ต่อเน็ตเพิ่ม)",
-                    variable=trade_var).grid(row=13, column=0, columnspan=2, sticky="w", padx=10, pady=(2, 6))
+                    variable=trade_var).grid(row=14, column=0, columnspan=2, sticky="w", padx=10, pady=(2, 6))
 
     msg = ttk.Label(frm, text="", style="Lbl.TLabel", foreground="#c0392b", wraplength=480)
-    msg.grid(row=14, column=0, columnspan=2, sticky="w", padx=10)
+    msg.grid(row=15, column=0, columnspan=2, sticky="w", padx=10)
 
     def save() -> None:
         keys = (toggle_var.get(), currkey_var.get(), iconkey_var.get(), setkey_var.get())
@@ -234,6 +247,7 @@ def open_settings(parent: tk.Misc, config: AppConfig, on_save, on_refresh=None, 
             "icon_key": iconkey_var.get(),
             "settings_key": setkey_var.get(),
             "window_alpha": int(alpha_var.get()),
+            "text_scale": scale_choices[scale_var.get()],
             "auto_hide": hide_choices[hide_var.get()],
             "refresh_minutes": refresh_choices[refresh_var.get()],
             "clipboard_mode": bool(clip_var.get()),
@@ -243,29 +257,37 @@ def open_settings(parent: tk.Misc, config: AppConfig, on_save, on_refresh=None, 
         on_save(result)
 
     btns = ttk.Frame(frm)
-    btns.grid(row=15, column=0, columnspan=2, pady=(18, 0))
+    btns.grid(row=16, column=0, columnspan=2, pady=(12, 0))
     ttk.Button(btns, text="บันทึก (Save)", command=save).grid(row=1, column=0, padx=10)
     ttk.Button(btns, text="ยกเลิก (Cancel)", command=win.destroy).grid(row=1, column=1, padx=10)
 
     if on_quit is not None:
-        ttk.Separator(frm, orient="horizontal").grid(row=16, column=0, columnspan=2, sticky="ew", pady=(16, 6))
+        ttk.Separator(frm, orient="horizontal").grid(row=17, column=0, columnspan=2, sticky="ew", pady=(16, 6))
 
         def quit_app() -> None:
             win.destroy()
             on_quit()
 
-        ttk.Button(frm, text="⨯  ปิดโปรแกรม (Quit)", command=quit_app).grid(row=17, column=0, columnspan=2, pady=(2, 0))
+        ttk.Button(frm, text="⨯  ปิดโปรแกรม (Quit)", command=quit_app).grid(row=18, column=0, columnspan=2, pady=(2, 0))
         ttk.Label(frm, text="(หรือกด Ctrl+Alt+Q ได้ทุกเมื่อ)", style="Dim.TLabel").grid(
-            row=18, column=0, columnspan=2)
+            row=19, column=0, columnspan=2)
 
-    ttk.Separator(frm, orient="horizontal").grid(row=19, column=0, columnspan=2, sticky="ew", pady=(14, 8))
+    ttk.Separator(frm, orient="horizontal").grid(row=20, column=0, columnspan=2, sticky="ew", pady=(14, 8))
     support = ttk.Label(frm, text="❤  สนับสนุนผู้พัฒนา — สมัครสมาชิกช่อง Nokranger (YouTube)",
                         foreground="#cc0000", cursor="hand2", style="Lbl.TLabel")
-    support.grid(row=20, column=0, columnspan=2)
+    support.grid(row=21, column=0, columnspan=2)
     support.bind("<Button-1>", lambda _e: webbrowser.open(SUPPORT_URL))
 
     ttk.Label(frm, text="ข้อมูลราคาจาก poe.ninja", style="Dim.TLabel").grid(
-        row=21, column=0, columnspan=2, pady=(6, 0))
+        row=22, column=0, columnspan=2, pady=(6, 0))
+
+    # จอเตี้ย (โน้ตบุ๊ก 1080p ที่ scale 125-150%): ลดตัวหนังสือจนปุ่มบันทึกไม่ตกขอบจอ
+    win.update_idletasks()
+    room = win.winfo_screenheight() - round(win.winfo_fpixels("1i"))  # เผื่อแถบชื่อ + taskbar ~1 นิ้ว
+    while win.winfo_reqheight() > room and f["base"].cget("size") > 7:
+        for font in f.values():
+            font.configure(size=font.cget("size") - 1)
+        win.update_idletasks()
 
     # ห้าม transient(parent): parent คือ overlay ซึ่งซ่อนตัวเองเมื่อไม่มีอะไรโชว์ — หน้านี้จะหายตามไปด้วย
     win.grab_set()

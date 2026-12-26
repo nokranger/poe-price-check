@@ -6,6 +6,7 @@ import tempfile
 import unittest
 
 from poe_price.app import App
+from poe_price.capture import Monitor
 from poe_price.config import AppConfig
 from poe_price.icon_scan import IconRow
 from poe_price.models import PriceEntry
@@ -23,9 +24,6 @@ class FakeRoot:
     def after_cancel(self, job):
         self.jobs.pop(job, None)
 
-    def winfo_screenwidth(self):
-        return 1920
-
     def advance(self, seconds):
         self.now += round(seconds * 1000)
         for job, (due, fn) in sorted(self.jobs.items()):
@@ -36,13 +34,16 @@ class FakeRoot:
 
 class FakeOverlay:
     def __init__(self):
-        self.root, self.items = FakeRoot(), []
+        self.root, self.items, self.monitor = FakeRoot(), [], Monitor(0, 0, 1920, 1080)
 
     def render(self, items):
         self.items = items
 
     def clear(self):
         self.items = []
+
+    def px(self, n):
+        return n
 
 
 class Quote:

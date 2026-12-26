@@ -14,6 +14,7 @@ from .leagues import DEFAULT_LEAGUE
 
 APP_NAME = "PoePriceHelper"
 AUTO_HIDE_CHOICES = (0, 10, 20, 30, 60)  # วินาที; 0 = ไม่หายเอง
+TEXT_SCALE_CHOICES = (100, 125, 150, 200)  # % ของขนาดตัวหนังสือปกติบนจอ
 REFRESH_CHOICES = (10, 15, 30, 60)       # นาที; ถี่กว่านี้เกรงใจ poe.ninja (คนใช้หลายร้อยเครื่อง)
 
 
@@ -37,6 +38,7 @@ class AppConfig:
     currency: str = "divine"            # หน่วยที่จะแสดง: "divine" | "exalted" | "chaos"
     show_unmatched: bool = False        # โชว์บรรทัดที่จับคู่ไม่ได้ด้วยไหม
     window_alpha: int = 190             # ความโปร่งแสงของ overlay (0-255; มาก=ทึบ)
+    text_scale: int = 100               # ขนาดตัวหนังสือบนจอเป็น % (TEXT_SCALE_CHOICES)
     # ปุ่มลัด (ชื่อปุ่ม เช่น "F9") — ตั้งได้ผ่านหน้า Settings.
     # default เลี่ยง F5 (มักชนปุ่มในเกม) ใช้ F9/F6
     toggle_key: str = "F9"
@@ -95,6 +97,7 @@ class AppConfig:
             region = None
         currency = text("currency")
         refresh = number("refresh_minutes")
+        text_scale = number("text_scale")
         cfg = cls(
             league=text("league"),
             region=tuple(region) if region else None,
@@ -102,6 +105,7 @@ class AppConfig:
             currency=currency if currency in ("divine", "exalted", "chaos") else default.currency,
             show_unmatched=flag("show_unmatched"),
             window_alpha=number("window_alpha"),
+            text_scale=text_scale if text_scale in TEXT_SCALE_CHOICES else default.text_scale,
             toggle_key=text("toggle_key"),
             currency_key=text("currency_key"),
             icon_key=text("icon_key"),

@@ -33,7 +33,7 @@ class ConfigTests(unittest.TestCase):
 
     def test_bad_value_only_resets_itself(self):
         cfg = self.load(json.dumps({
-            "league": "Standard", "auto_hide": None, "window_alpha": "x", "currency": "gold",
+            "league": "Standard", "auto_hide": None, "window_alpha": "x", "text_scale": 999, "currency": "gold",
             "toggle_key": ["F1"], "region": [1, 2], "trade_enabled": "yes", "scan_interval": {},
         }).encode())
         self.assertEqual(cfg, AppConfig(league="Standard"))
@@ -63,7 +63,7 @@ def make_app() -> App:
     app.queue = queue.Queue()
     app._running, app._settings_event = True, None
     app._popup = app._icon_rows = app._last_rows = app._hotkeys = None
-    app._showing = app._no_prices = False
+    app._showing = app._busy = app._no_prices = False
     app.shown = []
     app._status = app.shown.append
     return app
